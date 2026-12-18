@@ -12,3 +12,5 @@ Several findings are worth addressing eventually, but introducing them during se
 
 The overwriting behavior is particularly relevant to your naming convention, which uses the account name and publication timestamp. Two distinct files could potentially receive identical names, particularly within carousels. The picker and direct-download paths handle duplicates differently.
 
+Optional QoL improvements:
+-Add concise explanatory tooltips to the variables in the Insert a Field menu, using the existing UI components where possible.

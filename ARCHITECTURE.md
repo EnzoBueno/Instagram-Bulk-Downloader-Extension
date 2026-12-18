@@ -57,7 +57,33 @@ Filename generation is implemented in the page-world app bundle, [`injects/index
 | `saveMediaBlob`, `getSelectedDownloadDirectoryHandle`, `getOrCreateDirectoryHandle` | Picker path using `window.showDirectoryPicker`, file/directory handles, writable files, and `__esuitFetch`. Picker duplicates use `window.downloadedFilenameCountMap`, appending `.1`, `.2`, etc. before the final extension; the existing reset helper clears that map. |
 | `registerDownloadFileByUriHandler`, `sanitizeFilenameSegment`, `sanitizeFolderNameSegment` | Background message handler for `downloadFileByUri`. It prepends the sanitized product folder and invokes `chrome.downloads.download` with `conflictAction: "overwrite"`. Direct downloads do not use the picker duplicate counter. |
 
-Supported placeholders are `user display name`, `index`, `date`, `time`, `timestamp`, `short code`, `file id`, `username code`, `original name`, `0index`, `00index`, `000index`, `date us`, `years`, `months`, `days`, `hours`, `minutes`, `seconds`, `audio title`, and `file no`. Date/time values use `createdAt` as Unix seconds; `date us` is formatted with slashes before the general filename sanitizer removes them. Missing timestamp metadata currently yields the string `"undefined"` for timestamp-based values, and invalid dates format as `"Invalid Date"`. The generated extension comes from the media URL's final pathname segment; audio-only output uses `.m4a`, and converted images replace the original extension with the selected format.
+The app supplies each transformer with `index`, `carouselIndex`, `createdAt`, `id`, `authorName`, `fullName`, `uri`, `code`, and `audioTitle` from its media object; `index` itself comes from the download caller. These are the current placeholder meanings and pre-sanitization outputs:
+
+| Placeholder | Metadata source and behavior | Output and unavailable-data behavior |
+| --- | --- | --- |
+| `user display name` | `fullName` when truthy; otherwise `authorName`. | Sanitized name text. If both are missing/falsy, sanitization receives `undefined` and throws; there is no final display-name fallback. |
+| `index` | Caller-supplied download-order index (current callers generally start at 1 and account for resume offsets). | `String(index)`; no padding. Missing value becomes `"undefined"`. |
+| `date` | `createdAt`, interpreted as Unix seconds by Day.js in local time. | `YYYY_MM_DD__HH_mm_ss`; missing/invalid timestamp formats as `"Invalid Date"`. |
+| `time` | Same timestamp and timezone behavior as `date`. | `HH_mm_ss`; missing/invalid timestamp formats as `"Invalid Date"`. |
+| `timestamp` | Raw `createdAt`; no date conversion. | `String(createdAt)` in seconds as supplied; missing value becomes `"undefined"`. |
+| `short code` | `code` (the media/post shortcode). | `String(code)`; missing value becomes `"undefined"`. |
+| `file id` | `id` (media identifier). | `String(id)`; missing value becomes `"undefined"`. |
+| `username code` | `authorName` (account username/handle, not `code`). | `String(authorName)`; missing value becomes `"undefined"`. |
+| `original name` | Final component of `uri`'s URL pathname; strips its last extension. Query strings are not part of the pathname. | Basename without its final extension. A valid URL with no basename yields an empty string; missing or invalid URL throws. |
+| `0index` | Caller-supplied download-order `index`. | String padded with leading zeroes to a minimum width of 2; no truncation. Missing value remains `"undefined"` because it already exceeds the width. |
+| `00index` | Caller-supplied download-order `index`. | Same behavior, minimum width 3; missing value remains `"undefined"`. |
+| `000index` | Caller-supplied download-order `index`. | Same behavior, minimum width 4; missing value remains `"undefined"`. |
+| `date us` | `createdAt`, interpreted in local time. | Day.js `MM/DD/YYYY`; final filename sanitization removes `/`, so the filename contains `MMDDYYYY`. Missing/invalid timestamp formats as `"Invalid Date"`. |
+| `years` | Year component of `createdAt` in local time. | `YYYY`; missing/invalid timestamp formats as `"Invalid Date"`. |
+| `months` | Month component of `createdAt` in local time. | `MM` (01–12); missing/invalid timestamp formats as `"Invalid Date"`. |
+| `days` | Day-of-month component of `createdAt` in local time. | `DD` (01–31); missing/invalid timestamp formats as `"Invalid Date"`. |
+| `hours` | Hour component of `createdAt` in local time. | `HH` (24-hour clock); missing/invalid timestamp formats as `"Invalid Date"`. |
+| `minutes` | Minute component of `createdAt` in local time. | `mm` (00–59); missing/invalid timestamp formats as `"Invalid Date"`. |
+| `seconds` | Second component of `createdAt` in local time. | `ss` (00–59); missing/invalid timestamp formats as `"Invalid Date"`. |
+| `audio title` | `audioTitle`. | Sanitized title text; null/undefined falls back to `"audio"`, while an empty string remains empty. |
+| `file no` | `carouselIndex` (carousel position), not the download-order `index`. | `String(carouselIndex ?? 1)`; null/undefined falls back to `"1"`, otherwise used as-is without padding or incrementing. |
+
+After substitution, the whole generated name is sanitized; fields that contain unsafe characters can therefore have a different final filename than their raw output above. Missing/invalid date formats remain `"Invalid Date"` rather than receiving a fallback. The generated extension comes from the media URL's final pathname segment; audio-only output uses `.m4a`, and converted images replace the original extension with the selected format.
 
 The app and background retain the existing `filenameFormats` configuration field, `filenameRule` feature key, `downloadFileByUri` message, and `window.downloadedFilenameCountMap`. Automated coverage lives in [`tests/filename-generation.test.mjs`](./tests/filename-generation.test.mjs); it uses synthetic metadata, mocked storage/download APIs and local timestamp formatting, with no Instagram requests or personal download history.
 

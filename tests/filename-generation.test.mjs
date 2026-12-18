@@ -404,6 +404,37 @@ test("supports custom templates, extension suffixes, and literal text", () => {
   );
 });
 
+test("keeps the username, date, and file-number preset in both bundles", () => {
+  const expectedPreset = "-**username code**-_-**date**-_-**file no**-";
+  const harness = createHarness();
+  const presetsStart = backgroundSource.indexOf(
+    "filenameTemplatePresets = [",
+  );
+  const presetsEnd = backgroundSource.indexOf("xt = {", presetsStart);
+  assert.notEqual(presetsStart, -1);
+  assert.notEqual(presetsEnd, -1);
+  const backgroundPresets = [
+    ...backgroundSource
+      .slice(presetsStart, presetsEnd)
+      .matchAll(/"([^"]+)"/g),
+  ].map((match) => match[1]);
+
+  assert.equal(harness.api.presets.at(-1), expectedPreset);
+  assert.deepEqual([...backgroundPresets], [...harness.api.presets]);
+  assert.equal(
+    harness.api.renderTemplate({
+      rule: expectedPreset,
+      fields: harness.api.fields,
+      data: {
+        authorName: "sample_user",
+        createdAt: 1695526699,
+        carouselIndex: 3,
+      },
+    }),
+    `sample_user_${formatLocalTimestamp(1695526699, "YYYY_MM_DD__HH_mm_ss")}_3`,
+  );
+});
+
 test("preserves missing metadata behavior and sanitizes filesystem characters", () => {
   const harness = createHarness();
   assert.equal(
