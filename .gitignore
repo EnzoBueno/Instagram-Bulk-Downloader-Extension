@@ -1,0 +1,24 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Development dependencies
+node_modules/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Credentials and environment variables
+.env
+.env.*
+!.env.example
+*.pem
+
+# Personal backups and exports
+backups/
+private/
+download-history*.json
+download-history*.csv
+ESUIT error message*.json
