@@ -44,7 +44,7 @@ The small loaders (`service-worker-loader.js` and `assets/index.ts-loader-CPLeSQ
 
 ## Filename generation reconstruction
 
-Filename generation is implemented in the page-world app bundle, [`injects/index.js`](./injects/index.js), and is not shared with [`assets/index-C1oC9I1t.js`](./assets/index-C1oC9I1t.js). The background bundle, [`assets/index.ts-qnr4TIc5.js`](./assets/index.ts-qnr4TIc5.js), separately defines the default templates and sanitizes the product-folder segment before calling Chrome Downloads. The defaults are duplicated across the app and background configuration; preserve both copies and the `filenameFormats` setting when changing them.
+Filename generation is implemented in the page-world app bundle, [`injects/index.js`](./injects/index.js), and is not shared with [`assets/index-C1oC9I1t.js`](./assets/index-C1oC9I1t.js). The background bundle, [`assets/index.ts-qnr4TIc5.js`](./assets/index.ts-qnr4TIc5.js), separately defines the default templates and sanitizes the product-folder segment before calling Chrome Downloads. The defaults are duplicated across the app and background configuration; preserve both copies and the `filenameFormats` setting when changing them. Externalizing presets into a shared configuration file is intentionally deferred until the source modules and build pipeline are reconstructed. Until then, keep the two preset lists synchronized, preserving their strings, order, and default selection.
 
 | Reconstructed identifier | Responsibility and dependencies |
 | --- | --- |
