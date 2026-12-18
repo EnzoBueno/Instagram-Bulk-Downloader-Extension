@@ -42,6 +42,35 @@ The following app-focused bundles have been formatted with Prettier without chan
 
 The small loaders (`service-worker-loader.js` and `assets/index.ts-loader-CPLeSQV3.js`) were already readable. The large shared `assets/index-D1RQGaBl.js` and `injects/vendors.js`, the FFmpeg core/worker, and CSS were left untouched: they contain substantial third-party or mixed framework code, and their original package boundaries cannot be safely reconstructed from this snapshot alone.
 
+## Filename generation reconstruction
+
+Filename generation is implemented in the page-world app bundle, [`injects/index.js`](./injects/index.js), and is not shared with [`assets/index-C1oC9I1t.js`](./assets/index-C1oC9I1t.js). The background bundle, [`assets/index.ts-qnr4TIc5.js`](./assets/index.ts-qnr4TIc5.js), separately defines the default templates and sanitizes the product-folder segment before calling Chrome Downloads. The defaults are duplicated across the app and background configuration; preserve both copies and the `filenameFormats` setting when changing them.
+
+| Reconstructed identifier | Responsibility and dependencies |
+| --- | --- |
+| `filenameTagPrefix`, `filenameTagSuffix`, `filenameFields`, `filenameTemplatePresets` | Define `-**field**-` syntax, the supported placeholder metadata, and the eight built-in presets. The field table is also passed to the naming-rule UI. |
+| `normalizeFilenameRule`, `renderFilenameTemplate`, `stripFilenameControlCharacters` | Normalize editor input and substitute field values. Date/time placeholders use the app's Day.js binding (`s.unix(...).format(...)`) in local time. |
+| `getFileExtensionFromUrl`, `getBasenameFromUrl`, `padNumberWithLeadingZeroes`, `removeFileExtension` | Extract URL path parts and format names/indexes. `original name` uses the final URL pathname component without its last extension. |
+| `sanitizeFilename`, `sanitizeFolderName` | Apply filesystem-compatible cleanup to generated names and folder segments. The rules remove disallowed symbols/characters, dot-only and reserved Windows names, collapse whitespace, truncate to 255 UTF-16 code units, remove tildes/double dots, and trim; folder names also lose leading/trailing dots. |
+| `generateAndSaveMedia` | Main app-side generator called by the regular download flow and additional media workflows. It uses media metadata, `filenameFormats`, optional feature-limited setting values, selected image format, audio/video state, and folder preferences. |
+| `resolveMediaFolderSegments`, `getInstagramCollectionFolderSegments` | Resolve author/custom folders and Story/Highlight/collection destinations. Stories and Highlights affect folders, not the filename template itself. |
+| `saveMediaBlob`, `getSelectedDownloadDirectoryHandle`, `getOrCreateDirectoryHandle` | Picker path using `window.showDirectoryPicker`, file/directory handles, writable files, and `__esuitFetch`. Picker duplicates use `window.downloadedFilenameCountMap`, appending `.1`, `.2`, etc. before the final extension; the existing reset helper clears that map. |
+| `registerDownloadFileByUriHandler`, `sanitizeFilenameSegment`, `sanitizeFolderNameSegment` | Background message handler for `downloadFileByUri`. It prepends the sanitized product folder and invokes `chrome.downloads.download` with `conflictAction: "overwrite"`. Direct downloads do not use the picker duplicate counter. |
+
+Supported placeholders are `user display name`, `index`, `date`, `time`, `timestamp`, `short code`, `file id`, `username code`, `original name`, `0index`, `00index`, `000index`, `date us`, `years`, `months`, `days`, `hours`, `minutes`, `seconds`, `audio title`, and `file no`. Date/time values use `createdAt` as Unix seconds; `date us` is formatted with slashes before the general filename sanitizer removes them. Missing timestamp metadata currently yields the string `"undefined"` for timestamp-based values, and invalid dates format as `"Invalid Date"`. The generated extension comes from the media URL's final pathname segment; audio-only output uses `.m4a`, and converted images replace the original extension with the selected format.
+
+The app and background retain the existing `filenameFormats` configuration field, `filenameRule` feature key, `downloadFileByUri` message, and `window.downloadedFilenameCountMap`. Automated coverage lives in [`tests/filename-generation.test.mjs`](./tests/filename-generation.test.mjs); it uses synthetic metadata, mocked storage/download APIs and local timestamp formatting, with no Instagram requests or personal download history.
+
+Filename preferences are persisted by the background `setUIMemoSettings`/`getUIMemoSettings` handlers. Bulk processing also passes the rule through `getFeatureLimitProcessTimeValue`; when `filenameRule.needUpgrade` is true and the current index exceeds its limit, that helper intentionally returns the feature's default memo value instead of the saved custom rule. This changes only the effective rule used for that download, not the stored preference. Individual memo-based downloads pass the retrieved `filenameFormats` directly and do not use that limiter callback.
+
+The settings editor reports changes through `setFilenameFormats`, which normalizes the rule before updating provider state. Saving and download initiation persist the provider's current `filenameFormats`; keep this edit-to-state-to-save path synchronized when renaming the normalizer.
+
+Remaining ambiguities and manual checks:
+
+- Confirm in Chrome that Day.js timestamps continue to reflect the intended local timezone around daylight-saving transitions.
+- Check File System Access API permission failures, duplicate suffixes across page reloads, and Chrome download naming/conflict behavior in both picker and direct-download modes.
+- A browser run against representative public Posts, Reels, Stories, Highlights, videos, and carousels is still needed to validate current Instagram metadata and script integration. Automated tests deliberately do not contact Instagram.
+
 ## Suggested future source boundaries
 
 Keep the current production extension as the behavior baseline. Reconstruct in small slices, moving one entry point at a time and preserving manifest paths, storage keys, permissions, and message contracts.

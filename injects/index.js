@@ -453,9 +453,9 @@
             e
           ))(V || {});
         const z = "PolarisConfig";
-        function q(e) {
-          const t = new URL(e).pathname.split(".");
-          return t[t.length - 1];
+        function getFileExtensionFromUrl(url) {
+          const pathnameSegments = new URL(url).pathname.split(".");
+          return pathnameSegments[pathnameSegments.length - 1];
         }
         function G() {
           return (
@@ -648,17 +648,18 @@
           );
         }
         const ae = t.createContext(null);
-        function se(e) {
-          const t = new URL(e).pathname,
-            n = t.lastIndexOf("/");
-          return t.substring(n + 1);
+        function getBasenameFromUrl(url) {
+          const pathname = new URL(url).pathname,
+            lastSlashIndex = pathname.lastIndexOf("/");
+          return pathname.substring(lastSlashIndex + 1);
         }
-        function le(e, t) {
-          let n = String(t);
-          if (n.length >= e) return n;
-          let r = e - n.length;
-          for (let i = 0; i < r; i++) n = "0" + n;
-          return n;
+        function padNumberWithLeadingZeroes(targetWidth, value) {
+          let paddedValue = String(value);
+          if (paddedValue.length >= targetWidth) return paddedValue;
+          let zeroCount = targetWidth - paddedValue.length;
+          for (let index = 0; index < zeroCount; index++)
+            paddedValue = "0" + paddedValue;
+          return paddedValue;
         }
         function ce(e) {
           return new Promise((t) => {
@@ -667,11 +668,11 @@
             }, 1e3 * e);
           });
         }
-        function ue(e) {
-          let t = e.lastIndexOf(".");
-          return -1 !== t ? e.slice(0, t) : e;
+        function removeFileExtension(filename) {
+          let lastDotIndex = filename.lastIndexOf(".");
+          return -1 !== lastDotIndex ? filename.slice(0, lastDotIndex) : filename;
         }
-        function de() {
+        function resetDuplicateFilenameCounts() {
           window.downloadedFilenameCountMap = {};
         }
         const fe = t.createContext(null);
@@ -700,7 +701,7 @@
               (d.current = 0),
               (f.current = !1),
               (h.current = 0),
-              de(),
+              resetDuplicateFilenameCounts(),
               v(H.OPTIONS),
               w());
           }
@@ -2029,24 +2030,24 @@
             findValueFromLoadQueryData: tt,
           };
         }
-        let yt =
+        let disallowedFilenameUnicodeRegex =
             /[\0-\x1F\x7F-\x9F\xAD\u0378\u0379\u037F-\u0383\u038B\u038D\u03A2\u0528-\u0530\u0557\u0558\u0560\u0588\u058B-\u058E\u0590\u05C8-\u05CF\u05EB-\u05EF\u05F5-\u0605\u061C\u061D\u06DD\u070E\u070F\u074B\u074C\u07B2-\u07BF\u07FB-\u07FF\u082E\u082F\u083F\u085C\u085D\u085F-\u089F\u08A1\u08AD-\u08E3\u08FF\u0978\u0980\u0984\u098D\u098E\u0991\u0992\u09A9\u09B1\u09B3-\u09B5\u09BA\u09BB\u09C5\u09C6\u09C9\u09CA\u09CF-\u09D6\u09D8-\u09DB\u09DE\u09E4\u09E5\u09FC-\u0A00\u0A04\u0A0B-\u0A0E\u0A11\u0A12\u0A29\u0A31\u0A34\u0A37\u0A3A\u0A3B\u0A3D\u0A43-\u0A46\u0A49\u0A4A\u0A4E-\u0A50\u0A52-\u0A58\u0A5D\u0A5F-\u0A65\u0A76-\u0A80\u0A84\u0A8E\u0A92\u0AA9\u0AB1\u0AB4\u0ABA\u0ABB\u0AC6\u0ACA\u0ACE\u0ACF\u0AD1-\u0ADF\u0AE4\u0AE5\u0AF2-\u0B00\u0B04\u0B0D\u0B0E\u0B11\u0B12\u0B29\u0B31\u0B34\u0B3A\u0B3B\u0B45\u0B46\u0B49\u0B4A\u0B4E-\u0B55\u0B58-\u0B5B\u0B5E\u0B64\u0B65\u0B78-\u0B81\u0B84\u0B8B-\u0B8D\u0B91\u0B96-\u0B98\u0B9B\u0B9D\u0BA0-\u0BA2\u0BA5-\u0BA7\u0BAB-\u0BAD\u0BBA-\u0BBD\u0BC3-\u0BC5\u0BC9\u0BCE\u0BCF\u0BD1-\u0BD6\u0BD8-\u0BE5\u0BFB-\u0C00\u0C04\u0C0D\u0C11\u0C29\u0C34\u0C3A-\u0C3C\u0C45\u0C49\u0C4E-\u0C54\u0C57\u0C5A-\u0C5F\u0C64\u0C65\u0C70-\u0C77\u0C80\u0C81\u0C84\u0C8D\u0C91\u0CA9\u0CB4\u0CBA\u0CBB\u0CC5\u0CC9\u0CCE-\u0CD4\u0CD7-\u0CDD\u0CDF\u0CE4\u0CE5\u0CF0\u0CF3-\u0D01\u0D04\u0D0D\u0D11\u0D3B\u0D3C\u0D45\u0D49\u0D4F-\u0D56\u0D58-\u0D5F\u0D64\u0D65\u0D76-\u0D78\u0D80\u0D81\u0D84\u0D97-\u0D99\u0DB2\u0DBC\u0DBE\u0DBF\u0DC7-\u0DC9\u0DCB-\u0DCE\u0DD5\u0DD7\u0DE0-\u0DF1\u0DF5-\u0E00\u0E3B-\u0E3E\u0E5C-\u0E80\u0E83\u0E85\u0E86\u0E89\u0E8B\u0E8C\u0E8E-\u0E93\u0E98\u0EA0\u0EA4\u0EA6\u0EA8\u0EA9\u0EAC\u0EBA\u0EBE\u0EBF\u0EC5\u0EC7\u0ECE\u0ECF\u0EDA\u0EDB\u0EE0-\u0EFF\u0F48\u0F6D-\u0F70\u0F98\u0FBD\u0FCD\u0FDB-\u0FFF\u10C6\u10C8-\u10CC\u10CE\u10CF\u1249\u124E\u124F\u1257\u1259\u125E\u125F\u1289\u128E\u128F\u12B1\u12B6\u12B7\u12BF\u12C1\u12C6\u12C7\u12D7\u1311\u1316\u1317\u135B\u135C\u137D-\u137F\u139A-\u139F\u13F5-\u13FF\u169D-\u169F\u16F1-\u16FF\u170D\u1715-\u171F\u1737-\u173F\u1754-\u175F\u176D\u1771\u1774-\u177F\u17DE\u17DF\u17EA-\u17EF\u17FA-\u17FF\u180F\u181A-\u181F\u1878-\u187F\u18AB-\u18AF\u18F6-\u18FF\u191D-\u191F\u192C-\u192F\u193C-\u193F\u1941-\u1943\u196E\u196F\u1975-\u197F\u19AC-\u19AF\u19CA-\u19CF\u19DB-\u19DD\u1A1C\u1A1D\u1A5F\u1A7D\u1A7E\u1A8A-\u1A8F\u1A9A-\u1A9F\u1AAE-\u1AFF\u1B4C-\u1B4F\u1B7D-\u1B7F\u1BF4-\u1BFB\u1C38-\u1C3A\u1C4A-\u1C4C\u1C80-\u1CBF\u1CC8-\u1CCF\u1CF7-\u1CFF\u1DE7-\u1DFB\u1F16\u1F17\u1F1E\u1F1F\u1F46\u1F47\u1F4E\u1F4F\u1F58\u1F5A\u1F5C\u1F5E\u1F7E\u1F7F\u1FB5\u1FC5\u1FD4\u1FD5\u1FDC\u1FF0\u1FF1\u1FF5\u1FFF\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2072\u2073\u208F\u209D-\u209F\u20BB-\u20CF\u20F1-\u20FF\u218A-\u218F\u23F4-\u23FF\u2427-\u243F\u244B-\u245F\u2700\u2B4D-\u2B4F\u2B5A-\u2BFF\u2C2F\u2C5F\u2CF4-\u2CF8\u2D26\u2D28-\u2D2C\u2D2E\u2D2F\u2D68-\u2D6E\u2D71-\u2D7E\u2D97-\u2D9F\u2DA7\u2DAF\u2DB7\u2DBF\u2DC7\u2DCF\u2DD7\u2DDF\u2E3C-\u2E7F\u2E9A\u2EF4-\u2EFF\u2FD6-\u2FEF\u2FFC-\u2FFF\u3040\u3097\u3098\u3100-\u3104\u312E-\u3130\u318F\u31BB-\u31BF\u31E4-\u31EF\u321F\u32FF\u4DB6-\u4DBF\u9FCD-\u9FFF\uA48D-\uA48F\uA4C7-\uA4CF\uA62C-\uA63F\uA698-\uA69E\uA6F8-\uA6FF\uA78F\uA794-\uA79F\uA7AB-\uA7F7\uA82C-\uA82F\uA83A-\uA83F\uA878-\uA87F\uA8C5-\uA8CD\uA8DA-\uA8DF\uA8FC-\uA8FF\uA954-\uA95E\uA97D-\uA97F\uA9CE\uA9DA-\uA9DD\uA9E0-\uA9FF\uAA37-\uAA3F\uAA4E\uAA4F\uAA5A\uAA5B\uAA7C-\uAA7F\uAAC3-\uAADA\uAAF7-\uAB00\uAB07\uAB08\uAB0F\uAB10\uAB17-\uAB1F\uAB27\uAB2F-\uABBF\uABEE\uABEF\uABFA-\uABFF\uD7A4-\uD7AF\uD7C7-\uD7CA\uD7FC-\uF8FF\uFA6E\uFA6F\uFADA-\uFAFF\uFB07-\uFB12\uFB18-\uFB1C\uFB37\uFB3D\uFB3F\uFB42\uFB45\uFBC2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDEF\uFDFE\uFDFF\uFE1A-\uFE1F\uFE27-\uFE2F\uFE53\uFE67\uFE6C-\uFE6F\uFE75\uFEFD-\uFF00\uFFBF-\uFFC1\uFFC8\uFFC9\uFFD0\uFFD1\uFFD8\uFFD9\uFFDD-\uFFDF\uFFE7\uFFEF-\uFFFB\uFFFE\uFFFF]/g,
-          wt = /[\?<>\\:\*\|":]/g,
-          xt = /[\x00-\x1f\x80-\x9f]/g,
-          bt = /^\.+$/,
-          _t = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i,
-          Ct =
+          invalidFilenameCharactersRegex = /[\?<>\\:\*\|":]/g,
+          filenameControlCharactersRegex = /[\x00-\x1f\x80-\x9f]/g,
+          dotOnlyFilenameRegex = /^\.+$/,
+          reservedWindowsFilenameRegex = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i,
+          filenameSymbolRegex =
             /([\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF])/g;
-        function St(e) {
-          return e
+        function sanitizeFilename(filename) {
+          return filename
             .trim()
-            .replace(Ct, "")
-            .replace(wt, "")
-            .replace(yt, "")
+            .replace(filenameSymbolRegex, "")
+            .replace(invalidFilenameCharactersRegex, "")
+            .replace(disallowedFilenameUnicodeRegex, "")
             .replace(/[\\/]/g, "")
-            .replace(xt, "")
-            .replace(bt, "")
-            .replace(_t, "")
+            .replace(filenameControlCharactersRegex, "")
+            .replace(dotOnlyFilenameRegex, "")
+            .replace(reservedWindowsFilenameRegex, "")
             .replaceAll(". ᴥ", "")
             .replace(/\s+/g, " ")
             .trim()
@@ -2058,8 +2059,10 @@
             .replaceAll("..", "")
             .trim();
         }
-        function Tt(e) {
-          return St(e).replace(/^\.+/, "").replace(/\.+$/, "");
+        function sanitizeFolderName(folderName) {
+          return sanitizeFilename(folderName)
+            .replace(/^\.+/, "")
+            .replace(/\.+$/, "");
         }
         !(function () {
           try {
@@ -5071,65 +5074,77 @@
           gn = t.memo(hn);
         gn.displayName = "Tags";
         const pn = ({ ...e }) => r.jsx(gn, { InputMode: "textarea", ...e }),
-          mn = "-**",
-          vn = "**-";
-        function yn(e, t) {
-          return t;
+          filenameTagPrefix = "-**",
+          filenameTagSuffix = "**-";
+        function identityFieldTransformer(data, fieldName) {
+          return fieldName;
         }
-        function wn(e) {
-          const t = {};
+        function renderFilenameTemplate(templateConfig) {
+          const transformersByField = {};
           return (
-            e.fields.map((e) => {
-              t[e.value] = e.transformer ?? yn;
+            templateConfig.fields.map((field) => {
+              transformersByField[field.value] =
+                field.transformer ?? identityFieldTransformer;
             }),
-            bn(
-              St(
-                e.rule
+            stripFilenameControlCharacters(
+              sanitizeFilename(
+                templateConfig.rule
                   .trim()
-                  .split(mn)
-                  .map((n) => {
-                    let r = n.split(vn),
-                      i = r[0];
-                    if (0 === i.trim().length) return r.join("");
-                    let o = i.trim();
+                  .split(filenameTagPrefix)
+                  .map((segment) => {
+                    let parts = segment.split(filenameTagSuffix),
+                      rawFieldName = parts[0];
+                    if (0 === rawFieldName.trim().length)
+                      return parts.join("");
+                    let fieldName = rawFieldName.trim();
                     try {
-                      const e = JSON.parse(o);
-                      e.value && (o = e.value);
+                      const parsedField = JSON.parse(fieldName);
+                      parsedField.value && (fieldName = parsedField.value);
                     } catch {}
                     return (
-                      e.fields.find((e) => e.value === o) &&
-                        (t[o] ? (r[0] = t[o](e.data, o)) : (r[0] = o)),
-                      r.join("")
+                      templateConfig.fields.find(
+                        (field) => field.value === fieldName,
+                      ) &&
+                        (transformersByField[fieldName]
+                          ? (parts[0] = transformersByField[fieldName](
+                              templateConfig.data,
+                              fieldName,
+                            ))
+                          : (parts[0] = fieldName)),
+                      parts.join("")
                     );
                   })
                   .join("")
                   .trim(),
-              ) + (e.ext ?? ""),
+              ) + (templateConfig.ext ?? ""),
             )
           );
         }
-        function xn(e) {
-          return bn(
-            e
+        function normalizeFilenameRule(rule) {
+          return stripFilenameControlCharacters(
+            rule
               .trim()
-              .split(mn)
-              .map((e) => {
-                let t = e.split(vn),
-                  n = t[0];
-                if (0 === n.trim().length) return t.join("");
-                let r = n.trim();
+              .split(filenameTagPrefix)
+              .map((segment) => {
+                let parts = segment.split(filenameTagSuffix),
+                  fieldName = parts[0];
+                if (0 === fieldName.trim().length) return parts.join("");
+                let trimmedFieldName = fieldName.trim();
                 try {
-                  const e = JSON.parse(r);
-                  e.value && (r = e.value);
+                  const parsedField = JSON.parse(trimmedFieldName);
+                  parsedField.value && (trimmedFieldName = parsedField.value);
                 } catch {}
-                return ((t[0] = r), t.join(vn));
+                return (
+                  (parts[0] = trimmedFieldName),
+                  parts.join(filenameTagSuffix)
+                );
               })
-              .join(mn)
+              .join(filenameTagPrefix)
               .trim(),
           );
         }
-        function bn(e) {
-          return e
+        function stripFilenameControlCharacters(value) {
+          return value
             .replace(/[\n\t]/g, "")
             .replace(new RegExp("\\p{C}", "gu"), "");
         }
@@ -5192,7 +5207,7 @@
               console.log(n, 11),
               0 === n.length && ((n = e.presets[0]), o.current.parseMixTags(n)),
               Dn(),
-              e.onUpdate(bn(n)),
+              e.onUpdate(stripFilenameControlCharacters(n)),
               setTimeout(() => {
                 c(o.current.getTagElms().map((e) => e.__tagifyTagData.value));
               }, 300));
@@ -5240,7 +5255,7 @@
                 enforceWhitelist: !0,
                 tagTextProp: "label",
                 whitelist: e.fields,
-                mixTagsInterpolator: [mn, vn],
+                mixTagsInterpolator: [filenameTagPrefix, filenameTagSuffix],
                 duplicates: !1,
                 autoComplete: { enable: !1 },
                 dropdown: { enabled: !1 },
@@ -5251,7 +5266,7 @@
             );
           return (
             t.useEffect(() => {
-              Sn || s(bn(e.rule));
+              Sn || s(stripFilenameControlCharacters(e.rule));
             }, [e.rule]),
             t.useEffect(() => {
               o.current &&
@@ -5307,7 +5322,7 @@
                           }),
                           r.jsx("span", {
                             className: "eg-txt",
-                            children: wn({
+                            children: renderFilenameTemplate({
                               rule: e.rule,
                               fields: e.fields,
                               data: e.exampleData,
@@ -5345,70 +5360,101 @@
             (e.MERGING_VIDEO = "mergingVideo"),
             e
           ))(On || {});
-        const An = [
+        const filenameFields = [
             {
               value: "user display name",
-              transformer: (e) => St(e.fullName ? e.fullName : e.authorName),
+              transformer: (media) =>
+                sanitizeFilename(
+                  media.fullName ? media.fullName : media.authorName,
+                ),
             },
-            { value: "index", transformer: (e) => String(e.index) },
+            { value: "index", transformer: (media) => String(media.index) },
             {
               value: "date",
-              transformer: (e) =>
-                s.unix(e.createdAt).format("YYYY_MM_DD__HH_mm_ss"),
+              transformer: (media) =>
+                s.unix(media.createdAt).format("YYYY_MM_DD__HH_mm_ss"),
             },
             {
               value: "time",
-              transformer: (e) => s.unix(e.createdAt).format("HH_mm_ss"),
+              transformer: (media) =>
+                s.unix(media.createdAt).format("HH_mm_ss"),
             },
-            { value: "timestamp", transformer: (e) => String(e.createdAt) },
-            { value: "short code", transformer: (e) => String(e.code) },
-            { value: "file id", transformer: (e) => String(e.id) },
+            {
+              value: "timestamp",
+              transformer: (media) => String(media.createdAt),
+            },
+            {
+              value: "short code",
+              transformer: (media) => String(media.code),
+            },
+            {
+              value: "file id",
+              transformer: (media) => String(media.id),
+            },
             {
               value: "username code",
-              transformer: (e) => String(e.authorName),
+              transformer: (media) => String(media.authorName),
             },
-            { value: "original name", transformer: (e) => ue(se(e.uri)) },
-            { value: "0index", transformer: (e) => le(2, e.index) },
-            { value: "00index", transformer: (e) => le(3, e.index) },
-            { value: "000index", transformer: (e) => le(4, e.index) },
+            {
+              value: "original name",
+              transformer: (media) =>
+                removeFileExtension(getBasenameFromUrl(media.uri)),
+            },
+            {
+              value: "0index",
+              transformer: (media) =>
+                padNumberWithLeadingZeroes(2, media.index),
+            },
+            {
+              value: "00index",
+              transformer: (media) =>
+                padNumberWithLeadingZeroes(3, media.index),
+            },
+            {
+              value: "000index",
+              transformer: (media) =>
+                padNumberWithLeadingZeroes(4, media.index),
+            },
             {
               value: "date us",
-              transformer: (e) => s.unix(e.createdAt).format("MM/DD/YYYY"),
+              transformer: (media) =>
+                s.unix(media.createdAt).format("MM/DD/YYYY"),
             },
             {
               value: "years",
-              transformer: (e) => s.unix(e.createdAt).format("YYYY"),
+              transformer: (media) => s.unix(media.createdAt).format("YYYY"),
             },
             {
               value: "months",
-              transformer: (e) => s.unix(e.createdAt).format("MM"),
+              transformer: (media) => s.unix(media.createdAt).format("MM"),
             },
             {
               value: "days",
-              transformer: (e) => s.unix(e.createdAt).format("DD"),
+              transformer: (media) => s.unix(media.createdAt).format("DD"),
             },
             {
               value: "hours",
-              transformer: (e) => s.unix(e.createdAt).format("HH"),
+              transformer: (media) => s.unix(media.createdAt).format("HH"),
             },
             {
               value: "minutes",
-              transformer: (e) => s.unix(e.createdAt).format("mm"),
+              transformer: (media) => s.unix(media.createdAt).format("mm"),
             },
             {
               value: "seconds",
-              transformer: (e) => s.unix(e.createdAt).format("ss"),
+              transformer: (media) => s.unix(media.createdAt).format("ss"),
             },
             {
               value: "audio title",
-              transformer: (e) => St(e.audioTitle ?? "audio"),
+              transformer: (media) =>
+                sanitizeFilename(media.audioTitle ?? "audio"),
             },
             {
               value: "file no",
-              transformer: (e) => String(e.carouselIndex ?? 1),
+              transformer: (media) => String(media.carouselIndex ?? 1),
             },
           ],
-          In = [
+          filenameTemplatePresets = [
             "-**original name**-",
             "-**index**-_-**date**-",
             "-**date**-",
@@ -5426,7 +5472,7 @@
             isSplitFolder: !1,
             downloadType: U.BOTH,
             formatType: V.ORIGINAL,
-            filenameFormats: In[0],
+            filenameFormats: filenameTemplatePresets[0],
             requestDelay: 0,
             fetchingCountType: kn.ALL,
             fetchingCountByPhotosCountValue: 10,
@@ -5860,7 +5906,12 @@
             (await $(On.IMAGE_FORMATS, e, "photos")) && b(e);
           }
           async function q(e) {
-            (await $(On.FILENAME_RULE, xn(e), "photos")) && C(e);
+            (await $(
+              On.FILENAME_RULE,
+              normalizeFilenameRule(e),
+              "photos",
+            )) &&
+              C(e);
           }
           async function G(e) {
             (await $(On.SKIP_DOWNLOADED_FILES, e, "photos")) && u(e);
@@ -6176,8 +6227,8 @@
                                     rule: g,
                                     ext: ".jpg",
                                     theme: e ? "dark" : "light",
-                                    fields: An,
-                                    presets: In,
+                                    fields: filenameFields,
+                                    presets: filenameTemplatePresets,
                                     exampleData: {
                                       id: "442315268221",
                                       createdAt: 1695526699,
@@ -6926,7 +6977,7 @@
           }
           return {
             requestDirPicker: n,
-            getDirPickerHandler: yr,
+            getDirPickerHandler: getSelectedDownloadDirectoryHandle,
             isDirPickerExisted: i,
           };
           function o(t) {
@@ -6976,16 +7027,20 @@
             }
           }
         }
-        function yr() {
+        function getSelectedDownloadDirectoryHandle() {
           if (!window[pr]) throw new Error("DirectoryPicker was undefined");
           return window[pr];
         }
-        async function wr(e, t) {
-          const n = window[mr][t.join("_")];
-          if (n) return n;
-          let r = e;
-          for (const i of t) r = await r.getDirectoryHandle(i, { create: !0 });
-          return ((window[mr][t.join("_")] = r), r);
+        async function getOrCreateDirectoryHandle(rootHandle, folderSegments) {
+          const cacheKey = folderSegments.join("_"),
+            cachedHandle = window[mr][cacheKey];
+          if (cachedHandle) return cachedHandle;
+          let currentHandle = rootHandle;
+          for (const folderName of folderSegments)
+            currentHandle = await currentHandle.getDirectoryHandle(folderName, {
+              create: !0,
+            });
+          return ((window[mr][cacheKey] = currentHandle), currentHandle);
         }
         function xr() {
           window[mr] = {};
@@ -7230,7 +7285,7 @@
             e.current++;
             let v = r.current?.lastIndex ?? 0;
             try {
-              await Ar({
+              await generateAndSaveMedia({
                 filenameFormats: l,
                 index: v + e.current,
                 photo: t,
@@ -7254,199 +7309,259 @@
           }
           return { download: v };
         }
-        async function Ar(e) {
+        async function generateAndSaveMedia(options) {
           const {
-            index: t,
-            filenameFormats: n,
-            photo: r,
-            formatType: i,
-            isGenFolder: o,
-            isSplitFolder: a,
-            isDirect: s,
-            folderName: l,
-            isDownloadVideoThumbnail: c,
-            isAudioOnly: u,
-            getFeatureLimitProcessTimeValue: d,
-          } = e;
-          let f = wn({
-            rule: d
-              ? d({
+            index,
+            filenameFormats: filenameTemplate,
+            photo: media,
+            formatType: preferredImageFormat,
+            isGenFolder,
+            isSplitFolder,
+            isDirect,
+            folderName,
+            isDownloadVideoThumbnail,
+            isAudioOnly,
+            getFeatureLimitProcessTimeValue,
+          } = options;
+          let filename = renderFilenameTemplate({
+            rule: getFeatureLimitProcessTimeValue
+              ? getFeatureLimitProcessTimeValue({
                   featureKey: On.FILENAME_RULE,
-                  currentIndex: t,
-                  currentValue: n,
+                  currentIndex: index,
+                  currentValue: filenameTemplate,
                 })
-              : n,
-            fields: An,
+              : filenameTemplate,
+            fields: filenameFields,
             data: {
-              index: t,
-              carouselIndex: r.carouselIndex ?? 1,
-              createdAt: r.createdAt,
-              id: r.id,
-              authorName: r.authorName,
-              fullName: r.fullName,
-              uri: r.uri,
-              code: r.code,
-              audioTitle: r.audioTitle,
+              index,
+              carouselIndex: media.carouselIndex ?? 1,
+              createdAt: media.createdAt,
+              id: media.id,
+              authorName: media.authorName,
+              fullName: media.fullName,
+              uri: media.uri,
+              code: media.code,
+              audioTitle: media.audioTitle,
             },
           });
-          f = u ? `${f}.m4a` : `${f}.${q(r.uri)}`;
-          let g = d
-            ? d({
+          filename = isAudioOnly
+            ? `${filename}.m4a`
+            : `${filename}.${getFileExtensionFromUrl(media.uri)}`;
+          let effectiveImageFormat = getFeatureLimitProcessTimeValue
+            ? getFeatureLimitProcessTimeValue({
                 featureKey: On.IMAGE_FORMATS,
-                currentIndex: t,
-                currentValue: i,
+                currentIndex: index,
+                currentValue: preferredImageFormat,
               })
-            : i;
-          if (!r.isVideo && g !== V.ORIGINAL) {
-            if (g !== (await Y(r.uri, r.id))) {
-              let e = await (
+            : preferredImageFormat;
+          if (!media.isVideo && effectiveImageFormat !== V.ORIGINAL) {
+            if (
+              effectiveImageFormat !==
+              (await Y(media.uri, media.id))
+            ) {
+              let imageBlob = await (
                 await __esuitFetch(
-                  r.uri,
+                  media.uri,
                   void 0,
                   "media_format_conversion",
-                  r.id,
+                  media.id,
                 )
               ).blob();
-              e = await Er(e, g);
-              const t = URL.createObjectURL(e);
+              imageBlob = await Er(imageBlob, effectiveImageFormat);
+              const convertedImageUrl = URL.createObjectURL(imageBlob);
               (setTimeout(() => {
-                window.URL.revokeObjectURL(t);
+                window.URL.revokeObjectURL(convertedImageUrl);
               }, 2e3),
-                (r.uri = t));
+                (media.uri = convertedImageUrl));
             }
-            f = ue(f) + `.${W(g)}`;
+            filename =
+              removeFileExtension(filename) + `.${W(effectiveImageFormat)}`;
           }
-          f = St(f);
-          let p = jr(r, o, a, l);
-          p && (p = p.map((e) => Tt(e)));
-          let m = u && r.audioUrl ? r.audioUrl : r.uri;
-          if (u && !r.audioUrl && r.hightestSource?.audio) {
-            const e = await A(
-                r.hightestSource.audio.uri,
-                r.hightestSource.audio.segmentBase,
+          filename = sanitizeFilename(filename);
+          let folderSegments = resolveMediaFolderSegments(
+            media,
+            isGenFolder,
+            isSplitFolder,
+            folderName,
+          );
+          folderSegments &&
+            (folderSegments = folderSegments.map((segment) =>
+              sanitizeFolderName(segment),
+            ));
+          let downloadUri =
+            isAudioOnly && media.audioUrl ? media.audioUrl : media.uri;
+          if (
+            isAudioOnly &&
+            !media.audioUrl &&
+            media.hightestSource?.audio
+          ) {
+            const audioSegments = await A(
+                media.hightestSource.audio.uri,
+                media.hightestSource.audio.segmentBase,
                 "audio",
-                r.id,
+                media.id,
               ),
-              t = new Blob(e, { type: "audio/mp4" }),
-              n = URL.createObjectURL(t);
-            ((m = n),
+              audioBlob = new Blob(audioSegments, { type: "audio/mp4" }),
+              audioUrl = URL.createObjectURL(audioBlob);
+            ((downloadUri = audioUrl),
               setTimeout(() => {
-                URL.revokeObjectURL(n);
+                URL.revokeObjectURL(audioUrl);
               }, 6e4));
           }
           if (
-            !u &&
-            e.isMergingVideo &&
-            r.isVideo &&
-            r.hightestSource &&
-            r.hightestSource.video &&
-            r.hightestSource.audio
+            !isAudioOnly &&
+            options.isMergingVideo &&
+            media.isVideo &&
+            media.hightestSource &&
+            media.hightestSource.video &&
+            media.hightestSource.audio
           ) {
-            const [e, t] = await Promise.all([
+            const [videoSegments, audioSegments] = await Promise.all([
               A(
-                r.hightestSource.video.uri,
-                r.hightestSource.video.segmentBase,
+                media.hightestSource.video.uri,
+                media.hightestSource.video.segmentBase,
                 "video",
-                r.id,
+                media.id,
               ),
               A(
-                r.hightestSource.audio.uri,
-                r.hightestSource.audio.segmentBase,
+                media.hightestSource.audio.uri,
+                media.hightestSource.audio.segmentBase,
                 "audio",
-                r.id,
+                media.id,
               ),
             ]);
-            let n = new Blob(e, { type: "video/mp4" }),
-              i = new Blob(t, { type: "audio/aac" });
+            let videoBlob = new Blob(videoSegments, { type: "video/mp4" }),
+              audioBlob = new Blob(audioSegments, { type: "audio/aac" });
             try {
-              let e = await D(
+              let mergedVideo = await D(
                 {
-                  videoFile: new File([n], "video.mp4", { type: "video/mp4" }),
-                  audioFile: new File([i], "audio.mp4", { type: "audio/aac" }),
-                  codec: r.hightestSource.video.codec,
+                  videoFile: new File([videoBlob], "video.mp4", {
+                    type: "video/mp4",
+                  }),
+                  audioFile: new File([audioBlob], "audio.mp4", {
+                    type: "audio/aac",
+                  }),
+                  codec: media.hightestSource.video.codec,
                   coreURL: `${window[h].extensionFolderUri}ffmpeg/ffmpeg-core.js`,
                   wasmURL: `${window[h].extensionFolderUri}ffmpeg/ffmpeg-core.wasm`,
                 },
                 (e) => {},
               );
-              const t = URL.createObjectURL(e);
+              const mergedVideoUrl = URL.createObjectURL(mergedVideo);
               (Dr++,
                 kr(),
-                (m = t),
+                (downloadUri = mergedVideoUrl),
                 setTimeout(() => {
-                  ((n = null), (i = null), (e = null), URL.revokeObjectURL(t));
+                  ((videoBlob = null),
+                    (audioBlob = null),
+                    (mergedVideo = null),
+                    URL.revokeObjectURL(mergedVideoUrl));
                 }, 5e3));
-            } catch (y) {
+            } catch (error) {
               (window.antdApi.messageApi.error(
                 "Failed to merge video check console for more details",
               ),
-                console.error(y),
-                (m = r.uri));
+                console.error(error),
+                (downloadUri = media.uri));
             }
           }
-          if (s)
+          if (isDirect)
             return (
-              p && (f = `${p.join("/")}/${f}`),
-              r.isVideo &&
-                c &&
+              folderSegments &&
+                (filename = `${folderSegments.join("/")}/${filename}`),
+              media.isVideo &&
+                isDownloadVideoThumbnail &&
                 pe().send(
                   "downloadFileByUri",
-                  r.thumbnail,
-                  ue(f) + `.thumbnail.${q(r.thumbnail)}`,
+                  media.thumbnail,
+                  removeFileExtension(filename) +
+                    `.thumbnail.${getFileExtensionFromUrl(media.thumbnail)}`,
                 ),
-              void pe().send("downloadFileByUri", m, f)
+              void pe().send("downloadFileByUri", downloadUri, filename)
             );
           if (
             ((window.downloadedFilenameCountMap =
               window.downloadedFilenameCountMap || {}),
-            void 0 !== window.downloadedFilenameCountMap[f])
+            void 0 !== window.downloadedFilenameCountMap[filename])
           ) {
-            window.downloadedFilenameCountMap[f] =
-              window.downloadedFilenameCountMap[f] + 1;
-            const e = f.split(".");
-            (e.splice(-1, 0, window.downloadedFilenameCountMap[f]),
-              (f = e.join(".")));
-          } else window.downloadedFilenameCountMap[f] = 0;
-          let v = yr();
-          (p && p.length > 0 && (v = await wr(v, p)),
-            await Ir(m, f, v, r.id),
-            r.isVideo &&
-              c &&
-              (await Ir(
-                r.thumbnail,
-                ue(f) + `.thumbnail.${q(r.thumbnail)}`,
-                v,
-                r.id,
+            window.downloadedFilenameCountMap[filename] =
+              window.downloadedFilenameCountMap[filename] + 1;
+            const filenameParts = filename.split(".");
+            (filenameParts.splice(
+              -1,
+              0,
+              window.downloadedFilenameCountMap[filename],
+            ),
+              (filename = filenameParts.join(".")));
+          } else window.downloadedFilenameCountMap[filename] = 0;
+          let directoryHandle = getSelectedDownloadDirectoryHandle();
+          (folderSegments &&
+            folderSegments.length > 0 &&
+            (directoryHandle = await getOrCreateDirectoryHandle(
+              directoryHandle,
+              folderSegments,
+            )),
+            await saveMediaBlob(downloadUri, filename, directoryHandle, media.id),
+            media.isVideo &&
+              isDownloadVideoThumbnail &&
+              (await saveMediaBlob(
+                media.thumbnail,
+                removeFileExtension(filename) +
+                  `.thumbnail.${getFileExtensionFromUrl(media.thumbnail)}`,
+                directoryHandle,
+                media.id,
               )));
         }
-        async function Ir(e, t, n, postId) {
-          let r = await (
-              await __esuitFetch(e, void 0, "individual_media_download", postId)
+        async function saveMediaBlob(uri, filename, directoryHandle, mediaId) {
+          let responseBlob = await (
+              await __esuitFetch(
+                uri,
+                void 0,
+                "individual_media_download",
+                mediaId,
+              )
             ).blob(),
-            i = await n.getFileHandle(t, { create: !0 }),
-            o = await i.createWritable();
-          (await o.write(r),
-            await o.close(),
-            (r = null),
-            (i = null),
-            (o = null));
+            fileHandle = await directoryHandle.getFileHandle(filename, {
+              create: !0,
+            }),
+            writable = await fileHandle.createWritable();
+          (await writable.write(responseBlob),
+            await writable.close(),
+            (responseBlob = null),
+            (fileHandle = null),
+            (writable = null));
         }
-        function jr(e, t, n, r) {
-          let i = r;
+        function resolveMediaFolderSegments(
+          media,
+          useAuthorFolder,
+          splitByCollection,
+          folderName,
+        ) {
+          let resolvedFolderName = folderName;
           return (
-            t ? i || (i = e.authorName) : (i = ""),
-            e.saveFolderPath && e.saveFolderPath.length > 0
-              ? e.saveFolderPath
-              : i.length > 0 && (n ? [i, ...Mr()] : [i])
+            useAuthorFolder
+              ? resolvedFolderName || (resolvedFolderName = media.authorName)
+              : (resolvedFolderName = ""),
+            media.saveFolderPath && media.saveFolderPath.length > 0
+              ? media.saveFolderPath
+              : resolvedFolderName.length > 0 &&
+                (splitByCollection
+                  ? [resolvedFolderName, ...getInstagramCollectionFolderSegments()]
+                  : [resolvedFolderName])
           );
         }
-        function Mr() {
+        function getInstagramCollectionFolderSegments() {
           if (~window.location.href.indexOf("/highlights/")) {
-            let e = Tt(window.currentHighlight.name);
+            let highlightFolderName = sanitizeFolderName(
+              window.currentHighlight.name,
+            );
             return (
-              0 === e.trim().length &&
-                (e = window.currentHighlight.id.replace("highlight", "")),
-              ["highlights", e]
+              0 === highlightFolderName.trim().length &&
+                (highlightFolderName = window.currentHighlight.id.replace(
+                  "highlight",
+                  "",
+                )),
+              ["highlights", highlightFolderName]
             );
           }
           return ~window.location.href.indexOf("/stories/")
@@ -8303,11 +8418,11 @@
           async function S() {
             f().then(async (t) => {
               if (t) {
-                de();
+                resetDuplicateFilenameCounts();
                 const t = p.filter((e) => v.includes(e.id));
                 for (let e = 0; e < t.length; e++) {
                   const n = t[e];
-                  (await Ar({
+                  (await generateAndSaveMedia({
                     index: e + 1,
                     photo: n,
                     filenameFormats: o,
@@ -10405,7 +10520,9 @@
                   return {
                     ifHaveMore: !0,
                     items: t.items.map(
-                      (t) => ((t.saveFolderPath = ["Saved", Tt(e)]), t),
+                      (t) =>
+                        ((t.saveFolderPath = ["Saved", sanitizeFolderName(e)]),
+                        t),
                     ),
                     nextParams: { ...o, nextParams: t.nextParams },
                   };
@@ -10417,7 +10534,12 @@
                   ? {
                       ifHaveMore: !0,
                       items: t.items.map(
-                        (t) => ((t.saveFolderPath = ["Saved", Tt(e)]), t),
+                        (t) =>
+                          ((t.saveFolderPath = [
+                            "Saved",
+                            sanitizeFolderName(e),
+                          ]),
+                          t),
                       ),
                       nextParams: {
                         collectionId: a.collection_id,
@@ -10521,7 +10643,7 @@
                   ...e,
                   saveFolderPath: [
                     "Saved",
-                    Tt(a ?? window.igroute?.params?.slug),
+                    sanitizeFolderName(a ?? window.igroute?.params?.slug),
                   ],
                 })),
                 nextParams: { maxId: d },
@@ -10712,7 +10834,10 @@
             const t = e.get(n, "rootView.props.page_logging.name"),
               r = e.get(n, "params", {});
             if ("KeywordSearchExplorePage" === t)
-              return { collectionId: Tt(r.q), folderName: Tt(r.q) };
+              return {
+                collectionId: sanitizeFolderName(r.q),
+                folderName: sanitizeFolderName(r.q),
+              };
             if ("SavedCollectionPage" === t) {
               if (!r.collection_id && "all-posts" === r.slug)
                 return { collectionId: "", folderName: "" };
@@ -11147,7 +11272,11 @@
                 "",
               a = e.get(t, "[0].data.user.full_name", "");
             (r || (n.message.error("Unable to find user avatar."), c(!1)),
-              pe().send("downloadFileByUri", r, `${Tt(a)}/avatar.jpg`),
+              pe().send(
+                "downloadFileByUri",
+                r,
+                `${sanitizeFolderName(a)}/avatar.jpg`,
+              ),
               c(!1));
           }
           return r.jsxs("div", {
@@ -18985,7 +19114,7 @@
                   i = !!window[pr];
                 for (let e = 0; e < r.length; e++) {
                   const t = r[e];
-                  (await Ar({
+                  (await generateAndSaveMedia({
                     index: e + 1,
                     photo: t,
                     filenameFormats: n.filenameFormats,
@@ -19049,7 +19178,7 @@
           async function s() {
             a(!0);
             try {
-              de();
+              resetDuplicateFilenameCounts();
               const t = await yo(e.postId),
                 n = await pe().send("getUIMemoSettings"),
                 r = t.find((e) => e.isVideo);
@@ -19057,7 +19186,7 @@
               if (!r.audioUrl && !r.hightestSource?.audio)
                 return void i.warning("No audio available for this reel");
               const o = !!window[pr];
-              (await Ar({
+              (await generateAndSaveMedia({
                 index: 1,
                 photo: r,
                 filenameFormats: n.filenameFormats,
@@ -19174,7 +19303,7 @@
             (n.success("Download Successful"), e.setIsDownloading(!1));
           }
           async function i(e) {
-            await Ar({
+            await generateAndSaveMedia({
               index: e.index,
               photo: e.photo,
               filenameFormats: e.filenameFormats,
@@ -19211,7 +19340,7 @@
           }
           function x() {
             window.__currentHighlightItemId
-              ? (de(), v(window.__currentHighlightItemId))
+              ? (resetDuplicateFilenameCounts(), v(window.__currentHighlightItemId))
               : g.error("Unable to find current highlight ID.");
           }
           function b() {
@@ -19226,7 +19355,7 @@
               });
           }
           async function _() {
-            de();
+            resetDuplicateFilenameCounts();
             const e = await C();
             for (let t = 0; t < e.length; t++) {
               const n = e[t];
@@ -19371,13 +19500,15 @@
             [s, l] = t.useState(!1),
             { directDownload: c } = Np({ setIsDownloading: l });
           async function u() {
-            (de(), c(e.postId));
+            (resetDuplicateFilenameCounts(), c(e.postId));
           }
           function d() {
-            (de(), i.current && i.current.show({ view: $.OPTIONS }));
+            (resetDuplicateFilenameCounts(),
+              i.current && i.current.show({ view: $.OPTIONS }));
           }
           function f() {
-            (de(), o.current && c(e.postId, $p(o.current)));
+            (resetDuplicateFilenameCounts(),
+              o.current && c(e.postId, $p(o.current)));
           }
           function h() {
             i.current &&
