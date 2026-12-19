@@ -89,20 +89,20 @@
           },
           v =
             '(function() {\n    "use strict";\n    var FFMessageType;\n    (function(FFMessageType2) {\n      FFMessageType2["LOAD"] = "LOAD";\n      FFMessageType2["EXEC"] = "EXEC";\n      FFMessageType2["FFPROBE"] = "FFPROBE";\n      FFMessageType2["WRITE_FILE"] = "WRITE_FILE";\n      FFMessageType2["READ_FILE"] = "READ_FILE";\n      FFMessageType2["DELETE_FILE"] = "DELETE_FILE";\n      FFMessageType2["RENAME"] = "RENAME";\n      FFMessageType2["CREATE_DIR"] = "CREATE_DIR";\n      FFMessageType2["LIST_DIR"] = "LIST_DIR";\n      FFMessageType2["DELETE_DIR"] = "DELETE_DIR";\n      FFMessageType2["ERROR"] = "ERROR";\n      FFMessageType2["DOWNLOAD"] = "DOWNLOAD";\n      FFMessageType2["PROGRESS"] = "PROGRESS";\n      FFMessageType2["LOG"] = "LOG";\n      FFMessageType2["MOUNT"] = "MOUNT";\n      FFMessageType2["UNMOUNT"] = "UNMOUNT";\n    })(FFMessageType || (FFMessageType = {}));\n    const ERROR_UNKNOWN_MESSAGE_TYPE = new Error("unknown message type");\n    const ERROR_NOT_LOADED = new Error("ffmpeg is not loaded, call `await ffmpeg.load()` first");\n    const ERROR_IMPORT_FAILURE = new Error("failed to import ffmpeg-core.js");\n    let ffmpeg;\n    const load = async ({ coreURL: _coreURL, wasmURL: _wasmURL, workerURL: _workerURL }) => {\n      const first = !ffmpeg;\n      if (!_coreURL)\n        throw new Error("coreURL is required");\n      try {\n        importScripts(_coreURL);\n      } catch {\n        self.createFFmpegCore = (await import(\n          /* @vite-ignore */\n          _coreURL\n        )).default;\n        if (!self.createFFmpegCore) {\n          throw ERROR_IMPORT_FAILURE;\n        }\n      }\n      const coreURL = _coreURL;\n      const wasmURL = _wasmURL ? _wasmURL : _coreURL.replace(/.js$/g, ".wasm");\n      const workerURL = _workerURL ? _workerURL : _coreURL.replace(/.js$/g, ".worker.js");\n      ffmpeg = await self.createFFmpegCore({\n        // Fix `Overload resolution failed.` when using multi-threaded ffmpeg-core.\n        // Encoded wasmURL and workerURL in the URL as a hack to fix locateFile issue.\n        mainScriptUrlOrBlob: `${coreURL}#${btoa(JSON.stringify({ wasmURL, workerURL }))}`\n      });\n      ffmpeg.setLogger((data) => self.postMessage({ type: FFMessageType.LOG, data }));\n      ffmpeg.setProgress((data) => self.postMessage({\n        type: FFMessageType.PROGRESS,\n        data\n      }));\n      return first;\n    };\n    const exec = ({ args, timeout = -1 }) => {\n      ffmpeg.setTimeout(timeout);\n      ffmpeg.exec(...args);\n      const ret = ffmpeg.ret;\n      ffmpeg.reset();\n      return ret;\n    };\n    const ffprobe = ({ args, timeout = -1 }) => {\n      ffmpeg.setTimeout(timeout);\n      ffmpeg.ffprobe(...args);\n      const ret = ffmpeg.ret;\n      ffmpeg.reset();\n      return ret;\n    };\n    const writeFile = ({ path, data }) => {\n      ffmpeg.FS.writeFile(path, data);\n      return true;\n    };\n    const readFile = ({ path, encoding }) => ffmpeg.FS.readFile(path, { encoding });\n    const deleteFile = ({ path }) => {\n      ffmpeg.FS.unlink(path);\n      return true;\n    };\n    const rename = ({ oldPath, newPath }) => {\n      ffmpeg.FS.rename(oldPath, newPath);\n      return true;\n    };\n    const createDir = ({ path }) => {\n      ffmpeg.FS.mkdir(path);\n      return true;\n    };\n    const listDir = ({ path }) => {\n      const names = ffmpeg.FS.readdir(path);\n      const nodes = [];\n      for (const name of names) {\n        const stat = ffmpeg.FS.stat(`${path}/${name}`);\n        const isDir = ffmpeg.FS.isDir(stat.mode);\n        nodes.push({ name, isDir });\n      }\n      return nodes;\n    };\n    const deleteDir = ({ path }) => {\n      ffmpeg.FS.rmdir(path);\n      return true;\n    };\n    const mount = ({ fsType, options, mountPoint }) => {\n      const str = fsType;\n      const fs = ffmpeg.FS.filesystems[str];\n      if (!fs)\n        return false;\n      ffmpeg.FS.mount(fs, options, mountPoint);\n      return true;\n    };\n    const unmount = ({ mountPoint }) => {\n      ffmpeg.FS.unmount(mountPoint);\n      return true;\n    };\n    self.onmessage = async ({ data: { id, type, data: _data } }) => {\n      const trans = [];\n      let data;\n      try {\n        if (type !== FFMessageType.LOAD && !ffmpeg)\n          throw ERROR_NOT_LOADED;\n        switch (type) {\n          case FFMessageType.LOAD:\n            data = await load(_data);\n            break;\n          case FFMessageType.EXEC:\n            data = exec(_data);\n            break;\n          case FFMessageType.FFPROBE:\n            data = ffprobe(_data);\n            break;\n          case FFMessageType.WRITE_FILE:\n            data = writeFile(_data);\n            break;\n          case FFMessageType.READ_FILE:\n            data = readFile(_data);\n            break;\n          case FFMessageType.DELETE_FILE:\n            data = deleteFile(_data);\n            break;\n          case FFMessageType.RENAME:\n            data = rename(_data);\n            break;\n          case FFMessageType.CREATE_DIR:\n            data = createDir(_data);\n            break;\n          case FFMessageType.LIST_DIR:\n            data = listDir(_data);\n            break;\n          case FFMessageType.DELETE_DIR:\n            data = deleteDir(_data);\n            break;\n          case FFMessageType.MOUNT:\n            data = mount(_data);\n            break;\n          case FFMessageType.UNMOUNT:\n            data = unmount(_data);\n            break;\n          default:\n            throw ERROR_UNKNOWN_MESSAGE_TYPE;\n        }\n      } catch (e) {\n        self.postMessage({\n          id,\n          type: FFMessageType.ERROR,\n          data: e.toString()\n        });\n        return;\n      }\n      if (data instanceof Uint8Array) {\n        trans.push(data.buffer);\n      }\n      self.postMessage({ id, type, data }, trans);\n    };\n  })();\n  ',
-          y = "ajskldzm";
-        ((window[y] = () => {}),
-          (window[`${y}_close`] = () => {}),
-          (window[`${y}_errorMessage`] = () => {}));
-        let w = null;
-        const x = () => {
+          mergeStatusMessageKey = "ajskldzm";
+        ((window[mergeStatusMessageKey] = () => {}),
+          (window[`${mergeStatusMessageKey}_close`] = () => {}),
+          (window[`${mergeStatusMessageKey}_errorMessage`] = () => {}));
+        let mergeStatusCloseTimer = null;
+        const MergeStatusMessageProvider = () => {
           const { message: e } = n.App.useApp();
           return (
             t.useEffect(() => {
-              ((window[y] = (t, n = 3e3) => {
-                (w && clearTimeout(w),
+              ((window[mergeStatusMessageKey] = (t, n = 3e3) => {
+                (mergeStatusCloseTimer && clearTimeout(mergeStatusCloseTimer),
                   e.loading({
                     content: t,
-                    key: y,
+                    key: mergeStatusMessageKey,
                     duration: n,
                     className: "merging-video-message",
                   }));
@@ -111,72 +111,73 @@
                   "\n      .ant-message-notice-wrapper:has(.merging-video-message) {\n        text-align: left;\n        padding-left: 40px;\n      }"),
                   document.head.appendChild(r));
               }),
-                (window[`${y}_close`] = () => {
-                  e.destroy(y);
+                (window[`${mergeStatusMessageKey}_close`] = () => {
+                  e.destroy(mergeStatusMessageKey);
                 }),
-                (window[`${y}_errorMessage`] = (t, n = 3e3) => {
-                  e.error({ content: t, key: y, duration: n });
+                (window[`${mergeStatusMessageKey}_errorMessage`] = (t, n = 3e3) => {
+                  e.error({ content: t, key: mergeStatusMessageKey, duration: n });
                 }));
             }, []),
             r.jsx(r.Fragment, {})
           );
         };
-        function b(e, t = 3e3) {
-          window[y](e, t);
+        function showMergeStatus(e, t = 3e3) {
+          window[mergeStatusMessageKey](e, t);
         }
-        function _() {
-          (w && clearTimeout(w),
-            (w = setTimeout(() => {
-              window[`${y}_close`]();
+        function scheduleMergeStatusClose() {
+          (mergeStatusCloseTimer && clearTimeout(mergeStatusCloseTimer),
+            (mergeStatusCloseTimer = setTimeout(() => {
+              window[`${mergeStatusMessageKey}_close`]();
             }, 1e3)));
         }
-        function C(e, t = 3e3) {
-          (_(), window[`${y}_errorMessage`](e, t));
+        function showMergeStatusError(e, t = 3e3) {
+          (scheduleMergeStatusClose(), window[`${mergeStatusMessageKey}_errorMessage`](e, t));
         }
-        let S = 0,
-          T = !1;
-        const E = new i.FFmpeg();
-        let F = Promise.resolve();
-        async function D(e, t) {
-          const n = F;
+        let totalMergedVideoSize = 0,
+          ffmpegInitialized = !1;
+        const ffmpegClient = new i.FFmpeg();
+        let ffmpegOperationQueue = Promise.resolve();
+        async function queueVideoMerge(options, onProgressCallback) {
+          const previousOperation = ffmpegOperationQueue;
           let r;
-          ((F = new Promise((e) => {
+          ((ffmpegOperationQueue = new Promise((e) => {
             r = e;
           })),
-            await n);
+            await previousOperation);
           try {
-            return await k(e, t);
+            return await mergeVideoFiles(options, onProgressCallback);
           } finally {
             r();
           }
         }
-        async function k(e, t) {
-          let n = "",
-            r = e.maxFileHandleSize ?? 314572800;
-          const i = e.maxFileSize ?? 309329920;
-          if (e.videoFile.size > i)
+        async function mergeVideoFiles(options, onProgressCallback) {
+          let ffmpegLogOutput = "",
+            maxFileHandleSize = options.maxFileHandleSize ?? 314572800;
+          const maxVideoFileSize = options.maxFileSize ?? 309329920;
+          if (options.videoFile.size > maxVideoFileSize)
             throw new Error(
-              `Video file size exceeds the maximum allowed size of ${i} bytes`,
+              `Video file size exceeds the maximum allowed size of ${maxVideoFileSize} bytes`,
             );
           if (
-            (e.videoFile.size + S > r &&
-              (E.terminate(), (window.isFfmpegLoaded = !1), (S = 0)),
+            (options.videoFile.size + totalMergedVideoSize > maxFileHandleSize &&
+              (ffmpegClient.terminate(), (window.isFfmpegLoaded = !1), (totalMergedVideoSize = 0)),
             !window.isFfmpegLoaded)
           )
             try {
-              (await O(T, e.coreURL, e.wasmURL), (T = !0));
-            } catch (l) {
+              (await loadFFmpeg(ffmpegInitialized, options.coreURL, options.wasmURL),
+                (ffmpegInitialized = !0));
+            } catch (loadError) {
               throw (
-                console.error(l),
-                new Error(`Failed to load FFmpeg.wasm ${l}`)
+                console.error(loadError),
+                new Error(`Failed to load FFmpeg.wasm ${loadError}`)
               );
             }
           try {
-            (await E.writeFile("video.mp4", await o.fetchFile(e.videoFile)),
-              await E.writeFile("audio.mp4", await o.fetchFile(e.audioFile)),
-              E.on("progress", a),
-              E.on("log", s),
-              await E.ffprobe([
+            (await ffmpegClient.writeFile("video.mp4", await o.fetchFile(options.videoFile)),
+              await ffmpegClient.writeFile("audio.mp4", await o.fetchFile(options.audioFile)),
+              ffmpegClient.on("progress", onMergeProgress),
+              ffmpegClient.on("log", collectFfmpegLog),
+              await ffmpegClient.ffprobe([
                 "-print_format",
                 "json",
                 "-show_format",
@@ -189,12 +190,12 @@
                 "-o",
                 "audioInfo.json",
               ]));
-            const t = await E.readFile("audioInfo.json"),
-              n = new Blob([t.buffer]),
-              i =
+            const audioInfoData = await ffmpegClient.readFile("audioInfo.json"),
+              audioInfoBlob = new Blob([audioInfoData.buffer]),
+              isAacAudio =
                 "aac" ===
-                (JSON.parse(await n.text())?.streams?.[0]?.codec_name ?? "");
-            (await E.exec([
+                (JSON.parse(await audioInfoBlob.text())?.streams?.[0]?.codec_name ?? "");
+            (await ffmpegClient.exec([
               "-i",
               "video.mp4",
               "-i",
@@ -207,199 +208,271 @@
               "1:a:0",
               "-movflags",
               "+faststart",
-              ...(i ? ["-bsf:a:0", "aac_adtstoasc"] : []),
+              ...(isAacAudio ? ["-bsf:a:0", "aac_adtstoasc"] : []),
               "-max_muxing_queue_size",
               "9999",
               "output.mp4",
             ]),
-              (S += e.videoFile.size));
-            let l = await E.readFile("output.mp4");
-            const c = "merged_output.mp4",
-              u = `video/mp4; codecs="${e.codec}"`,
-              d = new File([l], c, { type: u });
+              (totalMergedVideoSize += options.videoFile.size));
+            let mergedVideoData = await ffmpegClient.readFile("output.mp4");
+            const mergedVideoFileName = "merged_output.mp4",
+              mergedVideoMimeType = `video/mp4; codecs="${options.codec}"`,
+              mergedVideoFile = new File([mergedVideoData], mergedVideoFileName, {
+                type: mergedVideoMimeType,
+              });
             return (
-              await E.deleteFile("video.mp4"),
-              await E.deleteFile("audio.mp4"),
-              await E.deleteFile("output.mp4"),
-              await E.deleteFile("audioInfo.json"),
-              E.off("progress", a),
-              E.off("log", s),
-              _(),
-              S > r && (E.terminate(), (window.isFfmpegLoaded = !1), (S = 0)),
-              d
+              await ffmpegClient.deleteFile("video.mp4"),
+              await ffmpegClient.deleteFile("audio.mp4"),
+              await ffmpegClient.deleteFile("output.mp4"),
+              await ffmpegClient.deleteFile("audioInfo.json"),
+              ffmpegClient.off("progress", onMergeProgress),
+              ffmpegClient.off("log", collectFfmpegLog),
+              scheduleMergeStatusClose(),
+              totalMergedVideoSize > maxFileHandleSize &&
+                (ffmpegClient.terminate(),
+                (window.isFfmpegLoaded = !1),
+                (totalMergedVideoSize = 0)),
+              mergedVideoFile
             );
-          } catch (l) {
+          } catch (mergeError) {
             throw (
-              console.error(l),
-              console.warn(n),
-              C("Failed to merge video check the console for details"),
-              new Error(l)
+              console.error(mergeError),
+              console.warn(ffmpegLogOutput),
+              showMergeStatusError("Failed to merge video check the console for details"),
+              new Error(mergeError)
             );
           }
-          function a(e) {
-            b(
-              `Merging video... ${Math.min(100, 100 * e.progress).toFixed(2)}%`,
+          function onMergeProgress(progressData) {
+            showMergeStatus(
+              `Merging video... ${Math.min(100, 100 * progressData.progress).toFixed(2)}%`,
             );
           }
-          function s(e) {
-            n += `${e.message}\n`;
+          function collectFfmpegLog(logData) {
+            ffmpegLogOutput += `${logData.message}\n`;
           }
         }
-        async function O(e = !1, t, n) {
+        async function loadFFmpeg(wasPreviouslyInitialized = !1, coreURL, wasmURL) {
           if (window.isFfmpegLoaded) return;
-          !e && b("Loading FFmpeg...");
-          const r = new Blob([v], { type: "application/javascript" }),
-            i = URL.createObjectURL(r);
-          if (!t || !n)
+          !wasPreviouslyInitialized && showMergeStatus("Loading FFmpeg...");
+          const workerBlob = new Blob([v], { type: "application/javascript" }),
+            workerURL = URL.createObjectURL(workerBlob);
+          if (!coreURL || !wasmURL)
             throw new Error("coreURL and wasmURL are required to load FFmpeg");
-          (await E.load({
-            coreURL: await o.toBlobURL(t, "text/javascript"),
-            wasmURL: await o.toBlobURL(n, "application/wasm"),
-            workerURL: i,
-            classWorkerURL: i,
+          (await ffmpegClient.load({
+            coreURL: await o.toBlobURL(coreURL, "text/javascript"),
+            wasmURL: await o.toBlobURL(wasmURL, "application/wasm"),
+            workerURL: workerURL,
+            classWorkerURL: workerURL,
           }),
             (window.isFfmpegLoaded = !0));
         }
-        async function A(e, t, n = "video", postId) {
-          let r = await j(e, I(t.Initialization.range), postId),
-            i = await j(e, I(t.indexRange), postId),
-            o = P(new Uint8Array(i), I(t.indexRange).byteOffset),
-            a = [r, i],
-            s = {};
-          const l = 10,
-            c = [];
-          for (const [d, f] of o.entries()) {
-            const t = (async () => {
-              const t = await j(e, f.mediaFileByteRange, postId);
-              s[d] = t;
-              const r = (Object.keys(s).length / o.length) * 100;
-              "video" === n && b(`downloading ${n} ${r.toFixed(2)}%`);
+        async function fetchSegmentedMedia(
+          mediaURL,
+          segmentBase,
+          mediaType = "video",
+          postId,
+        ) {
+          let initializationSegment = await fetchMediaSegment(
+              mediaURL,
+              parseByteRange(segmentBase.Initialization.range),
+              postId,
+            ),
+            indexSegment = await fetchMediaSegment(
+              mediaURL,
+              parseByteRange(segmentBase.indexRange),
+              postId,
+            ),
+            mediaSegments = parseSegmentIndex(
+              new Uint8Array(indexSegment),
+              parseByteRange(segmentBase.indexRange).byteOffset,
+            ),
+            segments = [initializationSegment, indexSegment],
+            downloadedSegments = {};
+          const maxConcurrentSegmentDownloads = 10,
+            pendingSegmentDownloads = [];
+          for (const [segmentIndex, segment] of mediaSegments.entries()) {
+            const segmentDownload = (async () => {
+              const segmentData = await fetchMediaSegment(
+                mediaURL,
+                segment.mediaFileByteRange,
+                postId,
+              );
+              downloadedSegments[segmentIndex] = segmentData;
+              const downloadPercentage =
+                (Object.keys(downloadedSegments).length / mediaSegments.length) *
+                100;
+              "video" === mediaType &&
+                showMergeStatus(
+                  `downloading ${mediaType} ${downloadPercentage.toFixed(2)}%`,
+                );
             })();
-            (c.push(t),
-              c.length >= l && (await Promise.all(c), (c.length = 0)));
+            (pendingSegmentDownloads.push(segmentDownload),
+              pendingSegmentDownloads.length >= maxConcurrentSegmentDownloads &&
+                (await Promise.all(pendingSegmentDownloads),
+                (pendingSegmentDownloads.length = 0)));
           }
-          (await Promise.all(c), _());
-          const u = [...a, ...Object.values(s)];
-          return ((a = []), (s = {}), (r = null), (i = null), (o = null), u);
-        }
-        function I(e) {
-          const [t, n] = e.split("-").map((e) => parseInt(e));
-          return { byteOffset: t, byteLength: n - t + 1 };
-        }
-        async function j(e, t, n) {
-          return await (
-            await __esuitFetch(M(e, t), void 0, "media_segment_download", n)
-          ).arrayBuffer();
-        }
-        function M(e, t) {
-          const n = N(t),
-            r = n[0],
-            i = n[1];
+          (await Promise.all(pendingSegmentDownloads),
+            scheduleMergeStatusClose());
+          const orderedMediaSegments = [
+            ...segments,
+            ...Object.values(downloadedSegments),
+          ];
           return (
-            e +
-            (-1 === e.indexOf("?") ? "?" : "&") +
-            "bytestart=" +
-            r +
-            (null != i ? "&byteend=" + i : "")
+            (segments = []),
+            (downloadedSegments = {}),
+            (initializationSegment = null),
+            (indexSegment = null),
+            (mediaSegments = null),
+            orderedMediaSegments
           );
         }
-        function N(e) {
+        function parseByteRange(range) {
+          const [byteOffset, rangeEnd] = range
+            .split("-")
+            .map((rangePart) => parseInt(rangePart));
+          return {
+            byteOffset: byteOffset,
+            byteLength: rangeEnd - byteOffset + 1,
+          };
+        }
+        async function fetchMediaSegment(mediaURL, byteRange, mediaId) {
+          return await (
+            await __esuitFetch(
+              appendByteRangeToMediaURL(mediaURL, byteRange),
+              void 0,
+              "media_segment_download",
+              mediaId,
+            )
+          ).arrayBuffer();
+        }
+        function appendByteRangeToMediaURL(mediaURL, byteRange) {
+          const byteRangeBounds = getByteRangeBounds(byteRange),
+            byteStart = byteRangeBounds[0],
+            byteEnd = byteRangeBounds[1];
+          return (
+            mediaURL +
+            (-1 === mediaURL.indexOf("?") ? "?" : "&") +
+            "bytestart=" +
+            byteStart +
+            (null != byteEnd ? "&byteend=" + byteEnd : "")
+          );
+        }
+        function getByteRangeBounds(byteRange) {
           return [
-            e.byteOffset,
-            null != e.byteLength ? e.byteOffset + e.byteLength - 1 : null,
+            byteRange.byteOffset,
+            null != byteRange.byteLength
+              ? byteRange.byteOffset + byteRange.byteLength - 1
+              : null,
           ];
         }
-        function P(e, t) {
-          const n = new R(new DataView(e.buffer, e.byteOffset, e.byteLength));
-          let r = n.readUint32();
-          (n.readUint32(), 1 === r && (r = n.readUint64()));
-          let i = n.readUint8();
-          n.skip(7);
-          const o = n.readUint32();
-          let a;
-          (0 === i
-            ? ((i = n.readUint32()), (a = n.readUint32()))
-            : ((i = n.readUint64()), (a = n.readUint64())),
-            n.skip(2));
-          const s = n.readUint16();
-          ((t += r + a), (r = 0));
-          const l = [];
-          for (let c = 0; c < s; c++) {
-            const e = 2147483647 & n.readUint32(),
-              a = n.readUint32();
-            n.readUint32();
-            const s = i / o,
-              u = (i + a) / o;
-            (0 === c && (r = s),
-              l.push({
-                mediaFileByteRange: { byteLength: e, byteOffset: t },
-                mediaTimeRange: [s - r, u - r],
+        function parseSegmentIndex(indexData, indexByteOffset) {
+          const reader = new BinaryDataReader(
+            new DataView(indexData.buffer, indexData.byteOffset, indexData.byteLength),
+          );
+          let segmentIndexBoxSizeOrTimeBase = reader.readUint32();
+          (reader.readUint32(),
+            1 === segmentIndexBoxSizeOrTimeBase &&
+              (segmentIndexBoxSizeOrTimeBase = reader.readUint64()));
+          let version = reader.readUint8();
+          reader.skip(7);
+          const timeScale = reader.readUint32();
+          let firstOffset;
+          (0 === version
+            ? ((version = reader.readUint32()),
+              (firstOffset = reader.readUint32()))
+            : ((version = reader.readUint64()),
+              (firstOffset = reader.readUint64())),
+            reader.skip(2));
+          const referenceCount = reader.readUint16();
+          ((indexByteOffset += segmentIndexBoxSizeOrTimeBase + firstOffset),
+            (segmentIndexBoxSizeOrTimeBase = 0));
+          const mediaSegments = [];
+          for (let segmentIndex = 0; segmentIndex < referenceCount; segmentIndex++) {
+            const segmentByteLength =
+                2147483647 & reader.readUint32(),
+              segmentDuration = reader.readUint32();
+            reader.readUint32();
+            const segmentStartTime = version / timeScale,
+              segmentEndTime =
+                (version + segmentDuration) / timeScale;
+            (0 === segmentIndex &&
+              (segmentIndexBoxSizeOrTimeBase = segmentStartTime),
+              mediaSegments.push({
+                mediaFileByteRange: {
+                  byteLength: segmentByteLength,
+                  byteOffset: indexByteOffset,
+                },
+                mediaTimeRange: [
+                  segmentStartTime - segmentIndexBoxSizeOrTimeBase,
+                  segmentEndTime - segmentIndexBoxSizeOrTimeBase,
+                ],
               }),
-              (i += a),
-              (t += e));
+              (version += segmentDuration),
+              (indexByteOffset += segmentByteLength));
           }
-          return l;
+          return mediaSegments;
         }
-        let R = class {
+        let BinaryDataReader = class {
           cursor = 0;
           dataView;
-          constructor(e) {
-            this.dataView = e;
+          constructor(dataView) {
+            this.dataView = dataView;
           }
-          seek(e) {
-            this.cursor = e;
+          seek(position) {
+            this.cursor = position;
           }
-          skip(e) {
-            const t = this.cursor;
-            return ((this.cursor += e), t);
+          skip(byteCount) {
+            const previousCursor = this.cursor;
+            return ((this.cursor += byteCount), previousCursor);
           }
           readUint8() {
             return this.dataView.getUint8(this.skip(1));
           }
-          readUint16(e = !1) {
-            return this.dataView.getUint16(this.skip(2), e);
+          readUint16(littleEndian = !1) {
+            return this.dataView.getUint16(this.skip(2), littleEndian);
           }
-          readUint32(e = !1) {
-            return this.dataView.getUint32(this.skip(4), e);
+          readUint32(littleEndian = !1) {
+            return this.dataView.getUint32(this.skip(4), littleEndian);
           }
-          readUint64(e = !1) {
-            const t = this.readUint32(e),
-              n = this.readUint32(e);
-            if (n > 2097151)
+          readUint64(littleEndian = !1) {
+            const lowWord = this.readUint32(littleEndian),
+              highWord = this.readUint32(littleEndian);
+            if (highWord > 2097151)
               throw new RangeError("Overflow reading 64-bit value.");
-            return n * 2 ** 32 + t;
+            return highWord * 2 ** 32 + lowWord;
           }
-          readInt64(e = !1) {
-            const t = this.readInt32(e),
-              n = this.readInt32(e);
-            if (n > 2097151)
+          readInt64(littleEndian = !1) {
+            const lowWord = this.readInt32(littleEndian),
+              highWord = this.readInt32(littleEndian);
+            if (highWord > 2097151)
               throw new RangeError("Overflow reading 64-bit value.");
-            return n * 2 ** 32 + t;
+            return highWord * 2 ** 32 + lowWord;
           }
-          readInt16(e = !1) {
-            return this.dataView.getInt16(this.skip(2), e);
+          readInt16(littleEndian = !1) {
+            return this.dataView.getInt16(this.skip(2), littleEndian);
           }
-          readInt32(e = !1) {
-            return this.dataView.getInt32(this.skip(4), e);
+          readInt32(littleEndian = !1) {
+            return this.dataView.getInt32(this.skip(4), littleEndian);
           }
-          readZeroTerminatedString(e) {
-            let t,
-              n = "",
-              r = 0;
-            for (; r++ < e && (t = this.readUint8()); )
-              n += String.fromCharCode(t);
-            return n;
+          readZeroTerminatedString(maxLength) {
+            let characterCode,
+              value = "",
+              charactersRead = 0;
+            for (; charactersRead++ < maxLength && (characterCode = this.readUint8()); )
+              value += String.fromCharCode(characterCode);
+            return value;
           }
-          readChars(e) {
-            let t = "";
-            for (; e-- > 0; )
-              t += String.fromCharCode(this.dataView.getUint8(this.skip(1)));
-            return t;
+          readChars(byteCount) {
+            let value = "";
+            for (; byteCount-- > 0; )
+              value += String.fromCharCode(this.dataView.getUint8(this.skip(1)));
+            return value;
           }
-          readBytes(e) {
-            const t = [];
-            for (; e-- > 0; ) t.push(this.dataView.getUint8(this.skip(1)));
-            return t;
+          readBytes(byteCount) {
+            const bytes = [];
+            for (; byteCount-- > 0; )
+              bytes.push(this.dataView.getUint8(this.skip(1)));
+            return bytes;
           }
           getDataView() {
             return this.dataView;
@@ -464,16 +537,25 @@
             !window[h].isProdMode
           );
         }
-        function W(e) {
-          return { [ImageFormatType.PNG]: "png", [ImageFormatType.JPG]: "jpg", [ImageFormatType.WEBP]: "webp" }[e];
+        function getImageFormatExtension(imageFormat) {
+          return {
+            [ImageFormatType.PNG]: "png",
+            [ImageFormatType.JPG]: "jpg",
+            [ImageFormatType.WEBP]: "webp",
+          }[imageFormat];
         }
-        async function Y(e, postId) {
-          return new Promise((resolve) => {
-            __esuitFetch(e, { method: "HEAD" }, "media_metadata_probe", postId)
+        async function getRemoteMediaContentType(mediaURL, mediaId) {
+          return new Promise((resolveContentType) => {
+            __esuitFetch(
+              mediaURL,
+              { method: "HEAD" },
+              "media_metadata_probe",
+              mediaId,
+            )
               .then((response) =>
-                resolve(response.headers.get("Content-Type") || ""),
+                resolveContentType(response.headers.get("Content-Type") || ""),
               )
-              .catch(() => resolve(""));
+              .catch(() => resolveContentType(""));
           });
         }
         function X() {
@@ -570,7 +652,10 @@
                 token: { motion: !1 },
               },
               children: r.jsxs(n.App, {
-                children: [r.jsx(x, {}), r.jsx(B, { children: e.children })],
+                children: [
+                  r.jsx(MergeStatusMessageProvider, {}),
+                  r.jsx(B, { children: e.children }),
+                ],
               }),
             }),
           });
@@ -6997,13 +7082,13 @@
               return () => document.body.removeEventListener("keydown", r);
             }, []));
         }
-        const pr = "photodownloderdirhandler",
-          mr = pr + "sub";
-        function vr() {
+        const selectedDirectoryHandleWindowKey = "photodownloderdirhandler",
+          directoryHandleCacheWindowKey = selectedDirectoryHandleWindowKey + "sub";
+        function useDirectoryPicker() {
           const { messageApi: e } = t.useContext(L);
           function n() {
             return (
-              xr(),
+              resetDirectoryHandleCache(),
               new Promise((e) => {
                 try {
                   window
@@ -7013,8 +7098,8 @@
                       startIn: "downloads",
                     })
                     .then(async (t) => {
-                      ((window[pr] = t),
-                        await window[pr].requestPermission({ writable: !0 }),
+                      ((window[selectedDirectoryHandleWindowKey] = t),
+                        await window[selectedDirectoryHandleWindowKey].requestPermission({ writable: !0 }),
                         e(!0));
                     })
                     .catch((t) => {
@@ -7027,7 +7112,7 @@
             );
           }
           function i() {
-            return !!window[pr];
+            return !!window[selectedDirectoryHandleWindowKey];
           }
           return {
             requestDirPicker: n,
@@ -7082,25 +7167,29 @@
           }
         }
         function getSelectedDownloadDirectoryHandle() {
-          if (!window[pr]) throw new Error("DirectoryPicker was undefined");
-          return window[pr];
+          if (!window[selectedDirectoryHandleWindowKey])
+            throw new Error("DirectoryPicker was undefined");
+          return window[selectedDirectoryHandleWindowKey];
         }
         async function getOrCreateDirectoryHandle(rootHandle, folderSegments) {
           const cacheKey = folderSegments.join("_"),
-            cachedHandle = window[mr][cacheKey];
+            cachedHandle = window[directoryHandleCacheWindowKey][cacheKey];
           if (cachedHandle) return cachedHandle;
           let currentHandle = rootHandle;
           for (const folderName of folderSegments)
             currentHandle = await currentHandle.getDirectoryHandle(folderName, {
               create: !0,
             });
-          return ((window[mr][cacheKey] = currentHandle), currentHandle);
+          return (
+            (window[directoryHandleCacheWindowKey][cacheKey] = currentHandle),
+            currentHandle
+          );
         }
-        function xr() {
-          window[mr] = {};
+        function resetDirectoryHandleCache() {
+          window[directoryHandleCacheWindowKey] = {};
         }
-        function br(e) {
-          const { requestDirPicker } = vr(),
+        function DownloadDirectoryPickerButton(e) {
+          const { requestDirPicker } = useDirectoryPicker(),
             onClickRef = t.useRef(e.onClick),
             pickerPending = t.useRef(!1),
             buttonRef = t.useRef(null);
@@ -7138,7 +7227,7 @@
             })
           );
         }
-        window[mr] = {};
+        window[directoryHandleCacheWindowKey] = {};
         const ResumeCursorContext = t.createContext(null);
         function ResumeCursorProvider(providerProps) {
           const {
@@ -7270,46 +7359,56 @@
           }
           return { quantityGuard: applyQuantityGuard };
         }
-        async function Er(e, t) {
-          if (e.type === t) return e;
-          let { width: n, height: r, type: i, img: o, objUrl: a } = await Fr(e),
-            s = document.createElement("canvas"),
-            l = s.getContext("2d");
+        async function convertImageBlobToFormat(imageBlob, targetFormat) {
+          if (imageBlob.type === targetFormat) return imageBlob;
+          let { width: width, height: height, type: type, img: image, objUrl: imageObjectURL } =
+              await loadImageElement(imageBlob),
+            canvas = document.createElement("canvas"),
+            canvasContext = canvas.getContext("2d");
           return (
-            (s.width = n),
-            (s.height = r),
-            l.drawImage(o, 0, 0),
-            new Promise((e) => {
-              s.toBlob(
-                (t) => {
-                  (URL.revokeObjectURL(a),
-                    s.remove(),
-                    (s = null),
-                    o.remove(),
-                    (o = null),
-                    (l = null),
-                    e(t));
+            (canvas.width = width),
+            (canvas.height = height),
+            canvasContext.drawImage(image, 0, 0),
+            new Promise((resolveConvertedBlob) => {
+              canvas.toBlob(
+                (convertedBlob) => {
+                  (URL.revokeObjectURL(imageObjectURL),
+                    canvas.remove(),
+                    (canvas = null),
+                    image.remove(),
+                    (image = null),
+                    (canvasContext = null),
+                    resolveConvertedBlob(convertedBlob));
                 },
-                t,
+                targetFormat,
                 0.95,
               );
             })
           );
         }
-        async function Fr(e) {
-          return new Promise((t) => {
-            let n = new Image(),
-              r = URL.createObjectURL(e);
-            ((n.onload = function () {
-              let i = n.width,
-                o = n.height;
-              t({ width: i, height: o, type: e.type, objUrl: r, img: n });
+        async function loadImageElement(imageBlob) {
+          return new Promise((resolveImage) => {
+            let image = new Image(),
+              imageObjectURL = URL.createObjectURL(imageBlob);
+            ((image.onload = function () {
+              let width = image.width,
+                height = image.height;
+              resolveImage({
+                width: width,
+                height: height,
+                type: imageBlob.type,
+                objUrl: imageObjectURL,
+                img: image,
+              });
             }),
-              (n.src = r));
+              (image.src = imageObjectURL));
           });
         }
-        let Dr = 0;
-        const kr = e.throttle(Nr, 1e3);
+        let pendingMergingVideoFreeTryCount = 0;
+        const throttledMergingVideoFreeTry = e.throttle(
+          consumeMergingVideoFreeTry,
+          1e3,
+        );
         function createBulkMediaDownloader() {
           const {
               downloadCountRef: downloadCountRef,
@@ -7414,7 +7513,7 @@
           if (!media.isVideo && effectiveImageFormat !== ImageFormatType.ORIGINAL) {
             if (
               effectiveImageFormat !==
-              (await Y(media.uri, media.id))
+              (await getRemoteMediaContentType(media.uri, media.id))
             ) {
               let imageBlob = await (
                 await __esuitFetch(
@@ -7424,7 +7523,10 @@
                   media.id,
                 )
               ).blob();
-              imageBlob = await Er(imageBlob, effectiveImageFormat);
+              imageBlob = await convertImageBlobToFormat(
+                imageBlob,
+                effectiveImageFormat,
+              );
               const convertedImageUrl = URL.createObjectURL(imageBlob);
               (setTimeout(() => {
                 window.URL.revokeObjectURL(convertedImageUrl);
@@ -7432,7 +7534,8 @@
                 (media.uri = convertedImageUrl));
             }
             filename =
-              removeFileExtension(filename) + `.${W(effectiveImageFormat)}`;
+              removeFileExtension(filename) +
+              `.${getImageFormatExtension(effectiveImageFormat)}`;
           }
           filename = sanitizeFilename(filename);
           let folderSegments = resolveMediaFolderSegments(
@@ -7452,7 +7555,7 @@
             !media.audioUrl &&
             media.hightestSource?.audio
           ) {
-            const audioSegments = await A(
+            const audioSegments = await fetchSegmentedMedia(
                 media.hightestSource.audio.uri,
                 media.hightestSource.audio.segmentBase,
                 "audio",
@@ -7474,13 +7577,13 @@
             media.hightestSource.audio
           ) {
             const [videoSegments, audioSegments] = await Promise.all([
-              A(
+              fetchSegmentedMedia(
                 media.hightestSource.video.uri,
                 media.hightestSource.video.segmentBase,
                 "video",
                 media.id,
               ),
-              A(
+              fetchSegmentedMedia(
                 media.hightestSource.audio.uri,
                 media.hightestSource.audio.segmentBase,
                 "audio",
@@ -7490,7 +7593,7 @@
             let videoBlob = new Blob(videoSegments, { type: "video/mp4" }),
               audioBlob = new Blob(audioSegments, { type: "audio/aac" });
             try {
-              let mergedVideo = await D(
+              let mergedVideo = await queueVideoMerge(
                 {
                   videoFile: new File([videoBlob], "video.mp4", {
                     type: "video/mp4",
@@ -7505,8 +7608,8 @@
                 (e) => {},
               );
               const mergedVideoUrl = URL.createObjectURL(mergedVideo);
-              (Dr++,
-                kr(),
+              (pendingMergingVideoFreeTryCount++,
+                throttledMergingVideoFreeTry(),
                 (downloadUri = mergedVideoUrl),
                 setTimeout(() => {
                   ((videoBlob = null),
@@ -7627,12 +7730,13 @@
               ? [window.igroute?.params?.tab]
               : ["posts"];
         }
-        function Nr() {
-          Dr > 0 &&
+        function consumeMergingVideoFreeTry() {
+          pendingMergingVideoFreeTryCount > 0 &&
             (pe().send("consumeFeatureFreeTryByCount", {
-              [SettingsFeatureKey.MERGING_VIDEO]: Dr,
+              [SettingsFeatureKey.MERGING_VIDEO]:
+                pendingMergingVideoFreeTryCount,
             }),
-            (Dr = 0));
+            (pendingMergingVideoFreeTryCount = 0));
         }
         function createRequestDelayController() {
           const { requestDelay: requestDelay, isFullSpeed: isFullSpeed } = t.useContext(DownloadSettingsContext),
@@ -8188,7 +8292,7 @@
           const { resumeCursor: resumeCursor } = t.useContext(ResumeCursorContext),
             { resumeDownloadPayload: resumeDownloadPayloadRef } = t.useContext(DownloadLifecycleContext),
             { checkIfCanUseWithModal: checkIfCanUseWithModal } = t.useContext(DownloadSettingsContext),
-            { requestDirPicker: requestDirPicker, isDirPickerExisted: isDirPickerExisted } = vr();
+            { requestDirPicker: requestDirPicker, isDirPickerExisted: isDirPickerExisted } = useDirectoryPicker();
           function handleResumeDownload() {
             checkIfCanUseWithModal(SettingsFeatureKey.RESUME_DOWNLOADING, null, "photo").then((canResume) => {
               canResume &&
@@ -8331,7 +8435,7 @@
             t.useEffect(() => {
               step === BulkDownloadStep.DONE &&
                 setTimeout(() => {
-                  _();
+                  scheduleMergeStatusClose();
                 }, 1e3);
             }, [step]),
             r.jsxs(Ur, {
@@ -8347,7 +8451,7 @@
                           onClick: () => setOpen(!1),
                           children: "Close",
                         }),
-                        r.jsx(br, { onClick: () => startDownload() }),
+                        r.jsx(DownloadDirectoryPickerButton, { onClick: () => startDownload() }),
                         r.jsx(ResumeDownloadControl, { onClick: startDownload }),
                       ],
                     }),
@@ -8464,7 +8568,7 @@
               isDownloadVideoThumbnail: isDownloadVideoThumbnail,
               isMergingVideo: isMergingVideo,
             } = t.useContext(DownloadSettingsContext),
-            { requestDirPicker: requestDirPicker } = vr(),
+            { requestDirPicker: requestDirPicker } = useDirectoryPicker(),
             [isLoading, setIsLoading] = t.useState(!0),
             [mediaItems, setMediaItems] = t.useState([]),
             [selectedMediaIds, setSelectedMediaIds] = t.useState([]),
@@ -19212,7 +19316,7 @@
                 const mediaId = Tp(postShortcode),
                   savedSettings = await pe().send("getUIMemoSettings"),
                   mediaItems = await yo(mediaId),
-                  isDirect = !!window[pr];
+                  isDirect = !!window[selectedDirectoryHandleWindowKey];
                 for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
                   const media = mediaItems[mediaIndex];
                   (await generateAndSaveMedia({
@@ -19286,7 +19390,7 @@
               if (!media) return void messageApi.warning("No video found in this post");
               if (!media.audioUrl && !media.hightestSource?.audio)
                 return void messageApi.warning("No audio available for this reel");
-              const isDirect = !!window[pr];
+              const isDirect = !!window[selectedDirectoryHandleWindowKey];
               (await generateAndSaveMedia({
                 index: 1,
                 photo: media,

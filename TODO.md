@@ -36,6 +36,14 @@ Important defects discovered:
 - Failed downloads consume filename indexes. Sequential filenames may contain gaps.
 - Request-delay indicator inconsistency. Cosmetic progress display issue.
 
+Phase 4C file/media defects recorded without fixes:
+- Media and segment fetches do not check HTTP status. Segmented requests do not retry/cancel as a group, and a failed range can leave other requests in flight.
+- Image decode and canvas conversion do not reject/validate every failure result; temporary object URLs expire on fixed timers rather than confirmed completion.
+- FFmpeg errors skip virtual-file/listener cleanup, and its Blob-backed worker URL is not revoked.
+- Picker permission state is not checked after `requestPermission`; failed writes do not explicitly close or abort the writable.
+- Picker collision tracking is page-memory-only and does not check existing files; direct Chrome downloads intentionally retain `conflictAction: "overwrite"`.
+- Direct media and thumbnail messages are not awaited by page callers, so download failures are not propagated before item completion is reported. A thumbnail failure in picker mode can happen after the media file has already been committed.
+
 Redesign the resume mechanism around three independent forms of state:
 - Enumeration state (Which pages have been fetched and where to continue fetching)
 - Download state (Which discovered media are pending, completed, skipped or failed)

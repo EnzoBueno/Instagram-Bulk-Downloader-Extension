@@ -90,17 +90,17 @@ function extractFilenameCode() {
     between(
       extensionSource,
       "async function generateAndSaveMedia(options) {",
-      "function Nr() {",
+      "function consumeMergingVideoFreeTry() {",
     ),
     between(
       extensionSource,
-      'const pr = "photodownloderdirhandler",',
-      "function vr() {",
+      'const selectedDirectoryHandleWindowKey = "photodownloderdirhandler",',
+      "function useDirectoryPicker() {",
     ),
     between(
       extensionSource,
       "function getSelectedDownloadDirectoryHandle() {",
-      "function xr() {",
+      "function resetDirectoryHandleCache() {",
     ),
     between(
       extensionSource,

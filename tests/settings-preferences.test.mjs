@@ -272,6 +272,7 @@ function createApplicationHarness(handlers, events = []) {
     BulkDownloadProgress: "progress",
     DownloadEmptyState: "empty",
     DownloadSuccessSummary: "overlay",
+    DownloadDirectoryPickerButton: "bulk-primary",
     Oe() {},
     waitForSeconds: async () => {},
     yo: async () => [],
