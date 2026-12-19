@@ -967,19 +967,19 @@ function Q(a, e) {
     e
   );
 }
-function ft(a) {
-  const { cacheId: e, defaultMemoConfig: t } = a;
-  (M("setUIMemoSettings", async (r) => {
-    await chrome.storage.local.set({ [e]: r });
+function registerUIMemoSettingsHandlers(settingsOptions) {
+  const { cacheId: storageKey, defaultMemoConfig: defaultSettings } = settingsOptions;
+  (M("setUIMemoSettings", async (updatedSettings) => {
+    await chrome.storage.local.set({ [storageKey]: updatedSettings });
   }),
     M("getUIMemoSettings", async () => {
-      const r = await w("getFeaturesDataByPlan");
-      let s = await new Promise((n) => {
-        chrome.storage.local.get([e]).then((u) => {
-          u[e] ? n(u[e]) : n(!1);
+      const featureData = await w("getFeaturesDataByPlan");
+      let persistedSettings = await new Promise((resolveSettings) => {
+        chrome.storage.local.get([storageKey]).then((storedSettings) => {
+          storedSettings[storageKey] ? resolveSettings(storedSettings[storageKey]) : resolveSettings(!1);
         });
       });
-      return (s || (s = { ...t }), { ...t, ...s });
+      return (persistedSettings || (persistedSettings = { ...defaultSettings }), { ...defaultSettings, ...persistedSettings });
     }));
 }
 let je = !1;
@@ -1041,7 +1041,7 @@ function bt(a) {
     u = new ge(e, !0);
   return (
     pt(a.projectId),
-    ft({ cacheId: r, defaultMemoConfig: n }),
+    registerUIMemoSettingsHandlers({ cacheId: r, defaultMemoConfig: n }),
     chrome.tabs.onUpdated.addListener(async (c, y, f) => {
       if (f && f.url && y.status === "loading") {
         const D = new URL(f.url).hostname;
@@ -1234,27 +1234,27 @@ function sanitizeFolderNameSegment(folderName) {
     .replace(/^\.+/, "")
     .replace(/\.+$/, "");
 }
-var Re = ((a) => (
+var DownloadType = ((a) => (
     (a.BOTH = "both"),
     (a.VIDEOS_ONLY = "VideosOnly"),
     (a.IMAGES_ONLY = "ImagesOnly"),
     (a.AUDIO_ONLY = "AudioOnly"),
     a
-  ))(Re || {}),
-  Ue = ((a) => (
+  ))(DownloadType || {}),
+  ImageFormatType = ((a) => (
     (a.ORIGINAL = "none"),
     (a.PNG = "image/png"),
     (a.JPG = "image/jpeg"),
     (a.WEBP = "image/webp"),
     a
-  ))(Ue || {}),
-  qe = ((a) => (
+  ))(ImageFormatType || {}),
+  FetchingCountType = ((a) => (
     (a[(a.ALL = 0)] = "ALL"),
     (a[(a.BY_PHOTOS_COUNT = 1)] = "BY_PHOTOS_COUNT"),
     (a[(a.BY_DAYS_COUNT = 2)] = "BY_DAYS_COUNT"),
     (a[(a.BY_DATE_RANGE = 3)] = "BY_DATE_RANGE"),
     a
-  ))(qe || {}),
+  ))(FetchingCountType || {}),
   re = { exports: {} },
   kt = re.exports,
   _e;
@@ -1760,7 +1760,7 @@ function _t() {
   );
 }
 _t();
-const St = [
+const featureDefinitions = [
     {
       key: "imageFormats",
       name: "image formats",
@@ -1811,17 +1811,17 @@ const St = [
     "-**username code**-_-**timestamp**-",
     "-**username code**-_-**date**-_-**file no**-",
   ],
-  xt = {
+  defaultDownloadSettings = {
     isFullSpeed: !1,
     isSkipDownloadedFile: !1,
     isDownloadVideoThumbnail: !1,
     isGenFolder: !1,
     isSplitFolder: !1,
-    downloadType: Re.BOTH,
-    formatType: Ue.ORIGINAL,
+    downloadType: DownloadType.BOTH,
+    formatType: ImageFormatType.ORIGINAL,
     filenameFormats: filenameTemplatePresets[0],
     requestDelay: 0,
-    fetchingCountType: qe.ALL,
+    fetchingCountType: FetchingCountType.ALL,
     fetchingCountByPhotosCountValue: 10,
     fetchingCountByPhotosDaysValue: 3,
     fetchingDateRangeFrom: null,
@@ -2155,8 +2155,8 @@ bt({
   projectId: q,
   hostMatch: N,
   cacheId: "app-3.0.0",
-  features: St,
-  defaultMemoConfig: xt,
+  features: featureDefinitions,
+  defaultMemoConfig: defaultDownloadSettings,
 });
 (async () => {
   const a = await chrome.scripting.getRegisteredContentScripts();

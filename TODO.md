@@ -12,6 +12,14 @@ Several findings are worth addressing eventually, but introducing them during se
 
 The overwriting behavior is particularly relevant to your naming convention, which uses the account name and publication timestamp. Two distinct files could potentially receive identical names, particularly within carousels. The picker and direct-download paths handle duplicates differently.
 
+Defects:
+
+- Failed initial settings retrieval. Existing preferences may be overwritten with defaults.
+- Stale settings across tabs. One tab may overwrite preferences saved in another. (<- This is not actually a bad bug and it's arguably the most intuitive arrangement)
+- Saving without awaiting persistence. The interface may report success before settings are actually saved.
+- Unused feature-data lookup. An unrelated failure can prevent settings retrieval.
+- Unknown fields lost when saving. Future configuration additions may be silently discarded.
+
 Optional QoL improvements:
 - Add concise explanatory tooltips to the variables in the Insert a Field menu, using the existing UI components where possible.
 - Centralize filename presets and default settings in shared configuration modules.

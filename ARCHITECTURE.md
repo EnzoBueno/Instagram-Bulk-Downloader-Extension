@@ -48,7 +48,7 @@ Filename generation is implemented in the page-world app bundle, [`injects/index
 
 | Reconstructed identifier | Responsibility and dependencies |
 | --- | --- |
-| `filenameTagPrefix`, `filenameTagSuffix`, `filenameFields`, `filenameTemplatePresets` | Define `-**field**-` syntax, the supported placeholder metadata, and the eight built-in presets. The field table is also passed to the naming-rule UI. |
+| `filenameTagPrefix`, `filenameTagSuffix`, `filenameFields`, `filenameTemplatePresets` | Define `-**field**-` syntax, the supported placeholder metadata, and the nine built-in presets. The field table is also passed to the naming-rule UI. |
 | `normalizeFilenameRule`, `renderFilenameTemplate`, `stripFilenameControlCharacters` | Normalize editor input and substitute field values. Date/time placeholders use the app's Day.js binding (`s.unix(...).format(...)`) in local time. |
 | `getFileExtensionFromUrl`, `getBasenameFromUrl`, `padNumberWithLeadingZeroes`, `removeFileExtension` | Extract URL path parts and format names/indexes. `original name` uses the final URL pathname component without its last extension. |
 | `sanitizeFilename`, `sanitizeFolderName` | Apply filesystem-compatible cleanup to generated names and folder segments. The rules remove disallowed symbols/characters, dot-only and reserved Windows names, collapse whitespace, truncate to 255 UTF-16 code units, remove tildes/double dots, and trim; folder names also lose leading/trailing dots. |
@@ -91,11 +91,64 @@ Filename preferences are persisted by the background `setUIMemoSettings`/`getUIM
 
 The settings editor reports changes through `setFilenameFormats`, which normalizes the rule before updating provider state. Saving and download initiation persist the provider's current `filenameFormats`; keep this edit-to-state-to-save path synchronized when renaming the normalizer.
 
+## Settings and preferences reconstruction
+
+The app's memo settings are declared twice by design: the injected page app's `defaultDownloadSettings` in [`injects/index.js`](./injects/index.js) initializes the settings UI, while the background's `defaultDownloadSettings` in [`assets/index.ts-qnr4TIc5.js`](./assets/index.ts-qnr4TIc5.js) supplies worker-side defaults and feature-limit values. Keep both objects, their keys, and defaults compatible; they are not consolidated in this phase.
+
+| Reconstructed identifier | Responsibility |
+| --- | --- |
+| `defaultDownloadSettings`, `FetchingCountType` | App defaults and numeric fetch-quantity modes (`ALL=0`, `BY_PHOTOS_COUNT=1`, `BY_DAYS_COUNT=2`, `BY_DATE_RANGE=3`). The background has a separate default object and shares its default values. |
+| `registerUIMemoSettingsHandlers` | Background `getUIMemoSettings` / `setUIMemoSettings` handlers; uses the existing `app-3.0.0` key in `chrome.storage.local`. |
+| `createSettingsFeatureAccess` | Injected-app message adapter, initial preference retrieval, and existing feature/entitlement gates for selected settings. Message names and feature keys remain unchanged. |
+| `DownloadSettingsContext`, `DownloadSettingsProvider` | React context for settings state and setters. The provider loads saved preferences once on mount, updates its own state through setters, and exposes `saveMemoSettings`. |
+| `FetchingQuantityControls`, `DownloadSettingsPanel`, `BulkDownloadDialog`, `DownloadOptionsDialog` | Settings controls, options UI, bulk-start dialog, and explicit Save action. The bulk-start dialog invokes the save callback before starting bulk work; the options dialog invokes it from the Save button. |
+| `createBulkMediaDownloader`, `createCollectionDownloadPipeline`, `createIndividualDownloadActions`, `downloadCurrentPostFromShortcut`, `AudioDownloadButton`, `HighlightDownloadControls`, `generateAndSaveMedia` | Bulk and individual download callers. Bulk uses the provider's current state; direct individual, hotkey, and audio flows retrieve the persisted object through `getUIMemoSettings` and pass their relevant fields to the generator. |
+
+Each memo setting below is a property of the object stored under `chrome.storage.local["app-3.0.0"]`. The background writes the object received in `setUIMemoSettings` without validation or migration. Retrieval merges it over defaults (`{ ...defaultDownloadSettings, ...storedSettings }`), so omitted properties use current defaults and unknown stored properties are returned by the background.
+
+| Field | Type and default | Main consumers |
+| --- | --- | --- |
+| `isFullSpeed` | boolean; `false` | Account-request pacing in `createAccountRequestThrottle` and request-delay bypass in `createRequestDelayController`; enabling it also uses the existing disclaimer acknowledgement in `persistLocalStorage`. |
+| `isSkipDownloadedFile` | boolean; `false` | Existing-file checks and collection enumeration in `createBulkMediaDownloader` and `createCollectionDownloadPipeline`. |
+| `isDownloadVideoThumbnail` | boolean; `false` | `generateAndSaveMedia` thumbnail handling for video items. |
+| `isGenFolder` | boolean; `false` | Folder generation in `resolveMediaFolderSegments` and the download callers. |
+| `isSplitFolder` | boolean; `false` | Category/collection subfolders in `resolveMediaFolderSegments`. |
+| `downloadType` | string; `"both"` (`"VideosOnly"`, `"ImagesOnly"`, `"AudioOnly"` are also used) | Bulk media filtering and audio-only selection. |
+| `formatType` | string; `"none"` (original; image choices are `"image/jpeg"`, `"image/png"`, and `"image/webp"`) | `generateAndSaveMedia` image conversion and extension selection. |
+| `filenameFormats` | string; `"-**original name**-"` | Filename template rendering in `generateAndSaveMedia`. Feature limits may select the feature's default value for a bulk item without changing the saved preference. |
+| `requestDelay` | number of seconds; `0` | `createRequestDelayController` request pacing; `isFullSpeed` bypasses this delay. |
+| `fetchingCountType` | number; `0` (`ALL`) | Fetch quantity mode in `FetchingQuantityControls` and `createMediaQuantityGuard`. |
+| `fetchingCountByPhotosCountValue` | number; `10` | Maximum item count in `createMediaQuantityGuard` when mode is `BY_PHOTOS_COUNT`. |
+| `fetchingCountByPhotosDaysValue` | number of days; `3` | Lookback window in `createMediaQuantityGuard` when mode is `BY_DAYS_COUNT`. |
+| `fetchingDateRangeFrom` | number or `null`; `null` | Inclusive start timestamp in seconds for date-range filtering in `createMediaQuantityGuard`; UI stores the selected day's start. |
+| `fetchingDateRangeTo` | number or `null`; `null` | Inclusive end timestamp in seconds for date-range filtering in `createMediaQuantityGuard`; UI stores the selected day's end. |
+| `isMergingVideo` | boolean; `false` | Optional video/audio merge path in `generateAndSaveMedia`. |
+| `concurrentDownloads` | number; `1` | Maximum simultaneous per-media downloads in `createCollectionDownloadPipeline`. |
+
+Settings controls retain their existing coupling: enabling `isSplitFolder` also enables `isGenFolder`, and disabling `isGenFolder` disables `isSplitFolder`. Changing `fetchingCountType` resets the associated count, day, or range value to its default. Setters for feature-gated values continue to call `createSettingsFeatureAccess`; the entitlement rules and feature/message keys were not changed.
+
+The popup and options page bundles do not define or consume this memo-settings object; these download preferences are edited in the injected app's Options UI. Account/subscription state and feature entitlements are separate from user memo settings: `customerDataV2` stores account data, `features` stores feature enablement/trial state, and `persistLocalStorage` stores extension key/value entries such as dismissed prompts. `downloadedFilesId` is download history, and `resumeCursor` is resumable collection progress. Those storage buckets must not be reset or treated as user settings.
+
+The settings provider starts with app defaults and then receives `getUIMemoSettings` asynchronously on mount. Field setters update page-local React state; they do not write storage immediately. The explicit Save button and the bulk-download start action call `saveMemoSettings`. The direct individual, hotkey, and audio download flows read the current stored object instead, so edits not yet saved are not necessarily used by those paths. Date-range state and the `FetchingCountType.ALL` state initializer also repeat values from the default object; their present values match but are additional drift points.
+
+### Settings findings not fixed in this phase
+
+- `saveMemoSettings` calls the asynchronous persistence adapter without returning or awaiting it. The Save button can report success before storage confirms completion, and bulk processing starts immediately afterward. This phase records the existing behavior; it does not change it.
+- The background getter retains unknown stored keys, but the React provider reconstructs a fixed object of known keys when saving. An unknown key therefore survives retrieval but is dropped on the next app-side save. The synthetic test records this current behavior.
+- Settings are loaded once per provider mount. The worker's storage-change listener refreshes feature data, not `app-3.0.0`, so an already-open second Instagram tab can retain stale settings and later overwrite a newer save when it saves or starts a bulk download.
+- The asynchronous initial settings request has no error handler or loading guard. If it fails, defaults remain usable and a subsequent save can replace the existing stored object.
+- `getUIMemoSettings` awaits `getFeaturesDataByPlan` before reading settings, but does not use the returned value. A failure in that unrelated lookup can prevent preference retrieval.
+
+### Automated reproduction
+
+From the extension root, with Node.js 22.16.0, run `node --test`. This runs all filename regression tests in [`filename-generation.test.mjs`](./tests/filename-generation.test.mjs) and settings regression tests in [`settings-preferences.test.mjs`](./tests/settings-preferences.test.mjs), using synthetic media/settings and mocked Chrome storage/messaging; it does not contact Instagram or read personal browser data. Syntax checks are `node --check injects/index.js`, `node --check assets/index.ts-qnr4TIc5.js`, `node --check tests/filename-generation.test.mjs`, and `node --check tests/settings-preferences.test.mjs`.
+
 Remaining ambiguities and manual checks:
 
 - Confirm in Chrome that Day.js timestamps continue to reflect the intended local timezone around daylight-saving transitions.
 - Check File System Access API permission failures, duplicate suffixes across page reloads, and Chrome download naming/conflict behavior in both picker and direct-download modes.
 - A browser run against representative public Posts, Reels, Stories, Highlights, videos, and carousels is still needed to validate current Instagram metadata and script integration. Automated tests deliberately do not contact Instagram.
+- In Chrome, edit and save each settings group, reopen Options and reload the extension to confirm persistence; verify the separate Save and bulk-start actions, plus individual, hotkey, audio, and bulk download paths. Test two already-open Instagram tabs to confirm the documented stale-provider behavior before considering any synchronization fix.
 
 ## Suggested future source boundaries
 

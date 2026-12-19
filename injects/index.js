@@ -438,20 +438,20 @@
             (e[(e.DONE = 3)] = "DONE"),
             e
           ))(H || {}),
-          U = ((e) => (
+          DownloadType = ((e) => (
             (e.BOTH = "both"),
             (e.VIDEOS_ONLY = "VideosOnly"),
             (e.IMAGES_ONLY = "ImagesOnly"),
             (e.AUDIO_ONLY = "AudioOnly"),
             e
-          ))(U || {}),
-          V = ((e) => (
+          ))(DownloadType || {}),
+          ImageFormatType = ((e) => (
             (e.ORIGINAL = "none"),
             (e.PNG = "image/png"),
             (e.JPG = "image/jpeg"),
             (e.WEBP = "image/webp"),
             e
-          ))(V || {});
+          ))(ImageFormatType || {});
         const z = "PolarisConfig";
         function getFileExtensionFromUrl(url) {
           const pathnameSegments = new URL(url).pathname.split(".");
@@ -465,7 +465,7 @@
           );
         }
         function W(e) {
-          return { [V.PNG]: "png", [V.JPG]: "jpg", [V.WEBP]: "webp" }[e];
+          return { [ImageFormatType.PNG]: "png", [ImageFormatType.JPG]: "jpg", [ImageFormatType.WEBP]: "webp" }[e];
         }
         async function Y(e, postId) {
           return new Promise((resolve) => {
@@ -5345,21 +5345,21 @@
               Sn = !1;
             }, 1e3)));
         }
-        var kn = ((e) => (
+        var FetchingCountType = ((e) => (
             (e[(e.ALL = 0)] = "ALL"),
             (e[(e.BY_PHOTOS_COUNT = 1)] = "BY_PHOTOS_COUNT"),
             (e[(e.BY_DAYS_COUNT = 2)] = "BY_DAYS_COUNT"),
             (e[(e.BY_DATE_RANGE = 3)] = "BY_DATE_RANGE"),
             e
-          ))(kn || {}),
-          On = ((e) => (
+          ))(FetchingCountType || {}),
+          SettingsFeatureKey = ((e) => (
             (e.IMAGE_FORMATS = "imageFormats"),
             (e.FILENAME_RULE = "filenameRule"),
             (e.RESUME_DOWNLOADING = "resumeDownloading"),
             (e.SKIP_DOWNLOADED_FILES = "skipDownloadedFiles"),
             (e.MERGING_VIDEO = "mergingVideo"),
             e
-          ))(On || {});
+          ))(SettingsFeatureKey || {});
         const filenameFields = [
             {
               value: "user display name",
@@ -5465,17 +5465,17 @@
             "-**username code**-_-**timestamp**-",
             "-**username code**-_-**date**-_-**file no**-",
           ],
-          jn = {
+          defaultDownloadSettings = {
             isFullSpeed: !1,
             isSkipDownloadedFile: !1,
             isDownloadVideoThumbnail: !1,
             isGenFolder: !1,
             isSplitFolder: !1,
-            downloadType: U.BOTH,
-            formatType: V.ORIGINAL,
+            downloadType: DownloadType.BOTH,
+            formatType: ImageFormatType.ORIGINAL,
             filenameFormats: filenameTemplatePresets[0],
             requestDelay: 0,
-            fetchingCountType: kn.ALL,
+            fetchingCountType: FetchingCountType.ALL,
             fetchingCountByPhotosCountValue: 10,
             fetchingCountByPhotosDaysValue: 3,
             fetchingDateRangeFrom: null,
@@ -5522,18 +5522,18 @@
             (e.RETURN_EXT_LOCAL = "RETURN_EXT_LOCAL"),
             e
           ))(Hn || {});
-        function Un(e) {
+        function createSettingsFeatureAccess(settingsOptions) {
           const {
-              messageInstance: i,
-              defaultMemoConfig: o,
-              onGetMemoSettings: a,
-              modalApi: s,
-            } = e,
-            l = `${e.projectId.replaceAll("-", "_")}`;
-          async function c() {
-            i.send("visitPricingPage");
+              messageInstance: messageInstance,
+              defaultMemoConfig: defaultSettings,
+              onGetMemoSettings: onSettingsLoaded,
+              modalApi: modalApi,
+            } = settingsOptions,
+            featureWindowKey = `${settingsOptions.projectId.replaceAll("-", "_")}`;
+          async function openPricingPage() {
+            messageInstance.send("visitPricingPage");
           }
-          function u(e, t) {
+          function renderUpgradeNotice(featureDetails, additionalMessage) {
             return r.jsxs("div", {
               style: { color: "var(--primary-text)" },
               children: [
@@ -5545,10 +5545,10 @@
                   },
                   children: "This feature is designed for professional users.",
                 }),
-                t
+                additionalMessage
                   ? r.jsxs(r.Fragment, {
                       children: [
-                        r.jsx("div", { style: { fontSize: 18 }, children: t }),
+                        r.jsx("div", { style: { fontSize: 18 }, children: additionalMessage }),
                         r.jsx("div", {
                           style: {
                             margin: "12px 0 0 0",
@@ -5568,7 +5568,7 @@
                     " ",
                     r.jsx(r.Fragment, {
                       children:
-                        10 === e.permission
+                        10 === featureDetails.permission
                           ? r.jsx("span", {
                               style: {
                                 fontSize: 12,
@@ -5606,7 +5606,7 @@
                         border: "none",
                         marginLeft: 8,
                       },
-                      onClick: c,
+                      onClick: openPricingPage,
                       children: "Upgrade Now!",
                     }),
                   ],
@@ -5614,44 +5614,44 @@
               ],
             });
           }
-          function d(e) {
-            const t = `do-not-show-permission-check${encodeURIComponent(e)}`;
-            i.send("setPersistLocalStorage", t, 1);
+          function suppressFeaturePrompt(featureKey) {
+            const storageKey = `do-not-show-permission-check${encodeURIComponent(featureKey)}`;
+            messageInstance.send("setPersistLocalStorage", storageKey, 1);
           }
-          async function f(e) {
-            const t = `do-not-show-permission-check${encodeURIComponent(e)}`;
-            return await i.send("getPersistLocalStorage", t, 0);
+          async function isFeaturePromptSuppressed(featureKey) {
+            const storageKey = `do-not-show-permission-check${encodeURIComponent(featureKey)}`;
+            return await messageInstance.send("getPersistLocalStorage", storageKey, 0);
           }
           return (
             t.useEffect(() => {
               (async () => {
-                const e = await i.send("getUIMemoSettings");
-                a(e);
+                const loadedSettings = await messageInstance.send("getUIMemoSettings");
+                onSettingsLoaded(loadedSettings);
               })();
             }, []),
             {
-              checkIfCanUseWithModal: function (e, t, i) {
-                if (!window[l][e])
-                  return (console.error(e, "not exist"), Promise.resolve(!1));
-                const a = window[l][e];
-                return !a.needUpgrade ||
-                  (a._.memoKey &&
-                    void 0 !== o[a._.memoKey] &&
-                    t === o[a._.memoKey])
+              checkIfCanUseWithModal: function (featureKey, currentValue, quantityLabel) {
+                if (!window[featureWindowKey][featureKey])
+                  return (console.error(featureKey, "not exist"), Promise.resolve(!1));
+                const featureState = window[featureWindowKey][featureKey];
+                return !featureState.needUpgrade ||
+                  (featureState._.memoKey &&
+                    void 0 !== defaultSettings[featureState._.memoKey] &&
+                    currentValue === defaultSettings[featureState._.memoKey])
                   ? Promise.resolve(!0)
-                  : new Promise(async (t) => {
-                      if (a.isCanFreeTry)
-                        if (a.freeTryLeft) {
-                          if (await f(e)) return t(!0);
-                          const i = s.confirm({
+                  : new Promise(async (resolvePermission) => {
+                      if (featureState.isCanFreeTry)
+                        if (featureState.freeTryLeft) {
+                          if (await isFeaturePromptSuppressed(featureKey)) return resolvePermission(!0);
+                          const i = modalApi.confirm({
                             title: "Free trial",
-                            content: u(
-                              a,
+                            content: renderUpgradeNotice(
+                              featureState,
                               r.jsxs(r.Fragment, {
                                 children: [
                                   r.jsx("b", {
                                     style: { fontSize: 18 },
-                                    children: a.freeTryLeft,
+                                    children: featureState.freeTryLeft,
                                   }),
                                   " FREE try remaining.",
                                 ],
@@ -5669,14 +5669,14 @@
                                   r.jsx(n.Button, {
                                     type: "text",
                                     onClick: () => {
-                                      (i.destroy(), d(e), t(!0));
+                                      (i.destroy(), suppressFeaturePrompt(featureKey), resolvePermission(!0));
                                     },
                                     children: "Do not show me again!",
                                   }),
                                   r.jsx(n.Button, {
                                     type: "primary",
                                     onClick: () => {
-                                      (i.destroy(), t(!0));
+                                      (i.destroy(), resolvePermission(!0));
                                     },
                                     children: "Continue",
                                   }),
@@ -5685,10 +5685,10 @@
                             }),
                           });
                         } else
-                          s.confirm({
+                          modalApi.confirm({
                             title: "Message",
-                            content: u(
-                              a,
+                            content: renderUpgradeNotice(
+                              featureState,
                               r.jsx(r.Fragment, {
                                 children: "No free try left.",
                               }),
@@ -5696,23 +5696,23 @@
                             okText: "Upgrade Now",
                             cancelText: "close",
                             onOk() {
-                              (c(), t(!1));
+                              (openPricingPage(), resolvePermission(!1));
                             },
                             onCancel() {
-                              t(!1);
+                              resolvePermission(!1);
                             },
                           });
-                      else if (a.limitation && a.limitation > 0) {
-                        if (await f(e)) return t(!0);
-                        const o = s.confirm({
-                          content: u(
-                            a,
+                      else if (featureState.limitation && featureState.limitation > 0) {
+                        if (await isFeaturePromptSuppressed(featureKey)) return resolvePermission(!0);
+                        const o = modalApi.confirm({
+                          content: renderUpgradeNotice(
+                            featureState,
                             r.jsxs(r.Fragment, {
                               children: [
                                 "The first ",
-                                r.jsx("b", { children: a.limitation }),
+                                r.jsx("b", { children: featureState.limitation }),
                                 " ",
-                                i ?? "times",
+                                quantityLabel ?? "times",
                                 " are FREE.",
                               ],
                             }),
@@ -5729,14 +5729,14 @@
                                 r.jsx(n.Button, {
                                   type: "text",
                                   onClick: () => {
-                                    (o.destroy(), d(e), t(!0));
+                                    (o.destroy(), suppressFeaturePrompt(featureKey), resolvePermission(!0));
                                   },
                                   children: "Do not show me again!",
                                 }),
                                 r.jsx(n.Button, {
                                   type: "primary",
                                   onClick: () => {
-                                    (o.destroy(), t(!0));
+                                    (o.destroy(), resolvePermission(!0));
                                   },
                                   children: "Continue",
                                 }),
@@ -5745,127 +5745,127 @@
                           }),
                         });
                       } else
-                        s.confirm({
+                        modalApi.confirm({
                           title: "Message",
-                          content: u(a),
+                          content: renderUpgradeNotice(featureState),
                           okText: "ok",
                           cancelText: "close",
                           onOk() {
-                            t(!1);
+                            resolvePermission(!1);
                           },
                           onCancel() {
-                            t(!1);
+                            resolvePermission(!1);
                           },
                         });
                     });
               },
-              setUIMemoSettings: async function (e) {
-                await i.send("setUIMemoSettings", e);
+              setUIMemoSettings: async function (settingsToPersist) {
+                await messageInstance.send("setUIMemoSettings", settingsToPersist);
               },
-              getFeatureLimitProcessTimeValue: function (e) {
-                const { featureKey: t, currentIndex: n, currentValue: r } = e;
-                if (!window[l][t])
+              getFeatureLimitProcessTimeValue: function (options) {
+                const { featureKey: featureKey, currentIndex: currentIndex, currentValue: currentValue } = options;
+                if (!window[featureWindowKey][featureKey])
                   throw (
-                    console.error(t, "not exist"),
-                    new Error(`${t} not exist`)
+                    console.error(featureKey, "not exist"),
+                    new Error(`${featureKey} not exist`)
                   );
-                const i = window[l][t];
-                if (!i._.memoKey)
+                const featureState = window[featureWindowKey][featureKey];
+                if (!featureState._.memoKey)
                   throw (
-                    console.error(t, "feature._.memoKey not exist"),
-                    new Error(`${t} feature._.memoKey not exist`)
+                    console.error(featureKey, "feature._.memoKey not exist"),
+                    new Error(`${featureKey} feature._.memoKey not exist`)
                   );
-                const a = o[i._.memoKey];
-                return i.needUpgrade && n > i.limitation ? a : r;
+                const defaultValue = defaultSettings[featureState._.memoKey];
+                return featureState.needUpgrade && currentIndex > featureState.limitation ? defaultValue : currentValue;
               },
-              checkIfCanUse: function (e) {
-                if (!window[l][e]) return (console.error(e, "not exist"), !1);
-                const t = window[l][e];
+              checkIfCanUse: function (featureKey) {
+                if (!window[featureWindowKey][featureKey]) return (console.error(featureKey, "not exist"), !1);
+                const featureState = window[featureWindowKey][featureKey];
                 return (
-                  !t.needUpgrade ||
-                  (t.isCanFreeTry && t.freeTryLeft
+                  !featureState.needUpgrade ||
+                  (featureState.isCanFreeTry && featureState.freeTryLeft
                     ? "freeTry"
-                    : !!(t.limitation && t.limitation > 0) && "limitation")
+                    : !!(featureState.limitation && featureState.limitation > 0) && "limitation")
                 );
               },
               getUIMemoSettings: async function () {
-                return await i.send("getUIMemoSettings");
+                return await messageInstance.send("getUIMemoSettings");
               },
             }
           );
         }
-        const Vn = t.createContext(null);
-        function zn(e) {
-          const { modalApi: n, messageApi: i } = t.useContext(L),
-            [o, a] = t.useState(jn.isMergingVideo),
-            [s, l] = t.useState(jn.isFullSpeed),
-            [c, u] = t.useState(jn.isSkipDownloadedFile),
-            [d, f] = t.useState(jn.isGenFolder),
-            [g, p] = t.useState(jn.isSplitFolder),
-            [m, v] = t.useState(jn.isDownloadVideoThumbnail),
-            [y, w] = t.useState(jn.downloadType),
-            [x, b] = t.useState(jn.formatType),
-            [_, C] = t.useState(jn.filenameFormats),
-            [S, T] = t.useState(jn.requestDelay),
-            [E, F] = t.useState(jn.concurrentDownloads),
-            [D, k] = t.useState(kn.ALL),
-            [O, A] = t.useState(jn.fetchingCountByPhotosCountValue),
-            [I, j] = t.useState(jn.fetchingCountByPhotosDaysValue),
-            [M, N] = t.useState(null),
-            [P, R] = t.useState(null),
+        const DownloadSettingsContext = t.createContext(null);
+        function DownloadSettingsProvider(providerProps) {
+          const { modalApi: modalApi, messageApi: messageApi } = t.useContext(L),
+            [isMergingVideo, setIsMergingVideoState] = t.useState(defaultDownloadSettings.isMergingVideo),
+            [isFullSpeed, setIsFullSpeedState] = t.useState(defaultDownloadSettings.isFullSpeed),
+            [isSkipDownloadedFile, setIsSkipDownloadedFileState] = t.useState(defaultDownloadSettings.isSkipDownloadedFile),
+            [isGenFolder, setIsGenFolderState] = t.useState(defaultDownloadSettings.isGenFolder),
+            [isSplitFolder, setIsSplitFolderState] = t.useState(defaultDownloadSettings.isSplitFolder),
+            [isDownloadVideoThumbnail, setIsDownloadVideoThumbnailState] = t.useState(defaultDownloadSettings.isDownloadVideoThumbnail),
+            [downloadType, setDownloadTypeState] = t.useState(defaultDownloadSettings.downloadType),
+            [formatType, setFormatTypeState] = t.useState(defaultDownloadSettings.formatType),
+            [filenameFormats, setFilenameFormatsState] = t.useState(defaultDownloadSettings.filenameFormats),
+            [requestDelay, setRequestDelayState] = t.useState(defaultDownloadSettings.requestDelay),
+            [concurrentDownloads, setConcurrentDownloadsState] = t.useState(defaultDownloadSettings.concurrentDownloads),
+            [fetchingCountType, setFetchingCountTypeState] = t.useState(FetchingCountType.ALL),
+            [fetchingCountByPhotosCountValue, setFetchingCountByPhotosCountValueState] = t.useState(defaultDownloadSettings.fetchingCountByPhotosCountValue),
+            [fetchingCountByPhotosDaysValue, setFetchingCountByPhotosDaysValueState] = t.useState(defaultDownloadSettings.fetchingCountByPhotosDaysValue),
+            [fetchingDateRangeFrom, setFetchingDateRangeFromState] = t.useState(null),
+            [fetchingDateRangeTo, setFetchingDateRangeToState] = t.useState(null),
             {
-              setUIMemoSettings: B,
-              checkIfCanUseWithModal: $,
-              getFeatureLimitProcessTimeValue: H,
-            } = Un({
+              setUIMemoSettings: persistMemoSettings,
+              checkIfCanUseWithModal: checkIfCanUseWithModal,
+              getFeatureLimitProcessTimeValue: getFeatureLimitProcessTimeValue,
+            } = createSettingsFeatureAccess({
               projectId: h,
-              modalApi: n,
+              modalApi: modalApi,
               messageInstance: pe(),
-              defaultMemoConfig: jn,
+              defaultMemoConfig: defaultDownloadSettings,
               onGetMemoSettings(e) {
-                (l(e.isFullSpeed),
-                  u(e.isSkipDownloadedFile),
-                  f(e.isGenFolder),
-                  p(e.isSplitFolder),
-                  w(e.downloadType),
-                  b(e.formatType),
-                  C(e.filenameFormats),
-                  T(e.requestDelay),
-                  v(e.isDownloadVideoThumbnail),
-                  k(e.fetchingCountType),
-                  A(e.fetchingCountByPhotosCountValue),
-                  j(e.fetchingCountByPhotosDaysValue),
-                  N(e.fetchingDateRangeFrom),
-                  R(e.fetchingDateRangeTo),
-                  a(e.isMergingVideo),
-                  F(e.concurrentDownloads));
+                (setIsFullSpeedState(e.isFullSpeed),
+                  setIsSkipDownloadedFileState(e.isSkipDownloadedFile),
+                  setIsGenFolderState(e.isGenFolder),
+                  setIsSplitFolderState(e.isSplitFolder),
+                  setDownloadTypeState(e.downloadType),
+                  setFormatTypeState(e.formatType),
+                  setFilenameFormatsState(e.filenameFormats),
+                  setRequestDelayState(e.requestDelay),
+                  setIsDownloadVideoThumbnailState(e.isDownloadVideoThumbnail),
+                  setFetchingCountTypeState(e.fetchingCountType),
+                  setFetchingCountByPhotosCountValueState(e.fetchingCountByPhotosCountValue),
+                  setFetchingCountByPhotosDaysValueState(e.fetchingCountByPhotosDaysValue),
+                  setFetchingDateRangeFromState(e.fetchingDateRangeFrom),
+                  setFetchingDateRangeToState(e.fetchingDateRangeTo),
+                  setIsMergingVideoState(e.isMergingVideo),
+                  setConcurrentDownloadsState(e.concurrentDownloads));
               },
             }),
-            U = t.useCallback(() => {
-              B({
-                isSkipDownloadedFile: c,
-                isFullSpeed: s,
-                isGenFolder: d,
-                isSplitFolder: g,
-                isDownloadVideoThumbnail: m,
-                downloadType: y,
-                filenameFormats: _,
-                requestDelay: S,
-                formatType: x,
-                fetchingCountType: D,
-                fetchingCountByPhotosCountValue: O,
-                fetchingCountByPhotosDaysValue: I,
-                fetchingDateRangeFrom: M,
-                fetchingDateRangeTo: P,
-                isMergingVideo: o,
-                concurrentDownloads: E,
+            saveMemoSettings = t.useCallback(() => {
+              persistMemoSettings({
+                isSkipDownloadedFile: isSkipDownloadedFile,
+                isFullSpeed: isFullSpeed,
+                isGenFolder: isGenFolder,
+                isSplitFolder: isSplitFolder,
+                isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+                downloadType: downloadType,
+                filenameFormats: filenameFormats,
+                requestDelay: requestDelay,
+                formatType: formatType,
+                fetchingCountType: fetchingCountType,
+                fetchingCountByPhotosCountValue: fetchingCountByPhotosCountValue,
+                fetchingCountByPhotosDaysValue: fetchingCountByPhotosDaysValue,
+                fetchingDateRangeFrom: fetchingDateRangeFrom,
+                fetchingDateRangeTo: fetchingDateRangeTo,
+                isMergingVideo: isMergingVideo,
+                concurrentDownloads: concurrentDownloads,
               });
-            }, [c, s, d, g, m, y, _, S, x, D, O, I, M, P, o, E]);
-          async function V(e) {
+            }, [isSkipDownloadedFile, isFullSpeed, isGenFolder, isSplitFolder, isDownloadVideoThumbnail, downloadType, filenameFormats, requestDelay, formatType, fetchingCountType, fetchingCountByPhotosCountValue, fetchingCountByPhotosDaysValue, fetchingDateRangeFrom, fetchingDateRangeTo, isMergingVideo, concurrentDownloads]);
+          async function setFullSpeedWithDisclaimer(e) {
             const t = `${h}-disclaimer`,
               i = await pe().send("getPersistLocalStorage", t, 0);
             e && !i
-              ? n.confirm({
+              ? modalApi.confirm({
                   content: r.jsxs("div", {
                     children: [
                       "FullSpeed option will cause frequent API requests, you",
@@ -5898,80 +5898,80 @@
                   }),
                   okText: "AGREE",
                   onOk: () => {
-                    (pe().send("setPersistLocalStorage", t, 1), l(!0));
+                    (pe().send("setPersistLocalStorage", t, 1), setIsFullSpeedState(!0));
                   },
                 })
-              : l(e);
+              : setIsFullSpeedState(e);
           }
-          async function z(e) {
-            (await $(On.IMAGE_FORMATS, e, "photos")) && b(e);
+          async function setFormatTypeIfAllowed(e) {
+            (await checkIfCanUseWithModal(SettingsFeatureKey.IMAGE_FORMATS, e, "photos")) && setFormatTypeState(e);
           }
-          async function q(e) {
-            (await $(
-              On.FILENAME_RULE,
+          async function setFilenameFormatsIfAllowed(e) {
+            (await checkIfCanUseWithModal(
+              SettingsFeatureKey.FILENAME_RULE,
               normalizeFilenameRule(e),
               "photos",
             )) &&
-              C(e);
+              setFilenameFormatsState(e);
           }
-          async function G(e) {
-            (await $(On.SKIP_DOWNLOADED_FILES, e, "photos")) && u(e);
+          async function setSkipDownloadedFilesIfAllowed(e) {
+            (await checkIfCanUseWithModal(SettingsFeatureKey.SKIP_DOWNLOADED_FILES, e, "photos")) && setIsSkipDownloadedFileState(e);
           }
-          return r.jsx(Vn.Provider, {
+          return r.jsx(DownloadSettingsContext.Provider, {
             value: {
-              isSkipDownloadedFile: c,
-              isFullSpeed: s,
-              isGenFolder: d,
-              isSplitFolder: g,
-              formatType: x,
-              filenameFormats: _,
-              requestDelay: S,
-              downloadType: y,
-              isDownloadVideoThumbnail: m,
-              fetchingCountType: D,
-              fetchingCountByPhotosCountValue: O,
-              fetchingCountByPhotosDaysValue: I,
-              fetchingDateRangeFrom: M,
-              fetchingDateRangeTo: P,
-              isMergingVideo: o,
-              concurrentDownloads: E,
-              setIsDownloadVideoThumbnail: v,
-              setIsSkipDownloadedFile: G,
+              isSkipDownloadedFile: isSkipDownloadedFile,
+              isFullSpeed: isFullSpeed,
+              isGenFolder: isGenFolder,
+              isSplitFolder: isSplitFolder,
+              formatType: formatType,
+              filenameFormats: filenameFormats,
+              requestDelay: requestDelay,
+              downloadType: downloadType,
+              isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+              fetchingCountType: fetchingCountType,
+              fetchingCountByPhotosCountValue: fetchingCountByPhotosCountValue,
+              fetchingCountByPhotosDaysValue: fetchingCountByPhotosDaysValue,
+              fetchingDateRangeFrom: fetchingDateRangeFrom,
+              fetchingDateRangeTo: fetchingDateRangeTo,
+              isMergingVideo: isMergingVideo,
+              concurrentDownloads: concurrentDownloads,
+              setIsDownloadVideoThumbnail: setIsDownloadVideoThumbnailState,
+              setIsSkipDownloadedFile: setSkipDownloadedFilesIfAllowed,
               setIsSplitFolder: (e) => {
-                (e && f(!0), p(e));
+                (e && setIsGenFolderState(!0), setIsSplitFolderState(e));
               },
               setIsGenFolder: (e) => {
-                (!e && p(!1), f(e));
+                (!e && setIsSplitFolderState(!1), setIsGenFolderState(e));
               },
               setIsMergingVideo: async (e) => {
-                (await $(On.MERGING_VIDEO, e, "videos")) && a(e);
+                (await checkIfCanUseWithModal(SettingsFeatureKey.MERGING_VIDEO, e, "videos")) && setIsMergingVideoState(e);
               },
-              setIsFullSpeed: V,
-              setFormatType: z,
-              setFilenameFormats: q,
-              setRequestDelay: T,
-              setConcurrentDownloads: F,
-              setDownloadType: w,
+              setIsFullSpeed: setFullSpeedWithDisclaimer,
+              setFormatType: setFormatTypeIfAllowed,
+              setFilenameFormats: setFilenameFormatsIfAllowed,
+              setRequestDelay: setRequestDelayState,
+              setConcurrentDownloads: setConcurrentDownloadsState,
+              setDownloadType: setDownloadTypeState,
               setFetchingCountType(e) {
-                (e === kn.BY_DAYS_COUNT && j(jn.fetchingCountByPhotosDaysValue),
-                  e === kn.BY_PHOTOS_COUNT &&
-                    A(jn.fetchingCountByPhotosCountValue),
-                  e === kn.BY_DATE_RANGE &&
-                    (N(jn.fetchingDateRangeFrom), R(jn.fetchingDateRangeTo)),
-                  e === kn.ALL &&
-                    (A(jn.fetchingCountByPhotosCountValue),
-                    j(jn.fetchingCountByPhotosDaysValue)),
-                  k(e));
+                (e === FetchingCountType.BY_DAYS_COUNT && setFetchingCountByPhotosDaysValueState(defaultDownloadSettings.fetchingCountByPhotosDaysValue),
+                  e === FetchingCountType.BY_PHOTOS_COUNT &&
+                    setFetchingCountByPhotosCountValueState(defaultDownloadSettings.fetchingCountByPhotosCountValue),
+                  e === FetchingCountType.BY_DATE_RANGE &&
+                    (setFetchingDateRangeFromState(defaultDownloadSettings.fetchingDateRangeFrom), setFetchingDateRangeToState(defaultDownloadSettings.fetchingDateRangeTo)),
+                  e === FetchingCountType.ALL &&
+                    (setFetchingCountByPhotosCountValueState(defaultDownloadSettings.fetchingCountByPhotosCountValue),
+                    setFetchingCountByPhotosDaysValueState(defaultDownloadSettings.fetchingCountByPhotosDaysValue)),
+                  setFetchingCountTypeState(e));
               },
-              setFetchingCountByPhotosCountValue: A,
-              setFetchingCountByPhotosDaysValue: j,
-              setFetchingDateRangeFrom: N,
-              setFetchingDateRangeTo: R,
-              saveMemoSettings: U,
-              checkIfCanUseWithModal: $,
-              getFeatureLimitProcessTimeValue: H,
+              setFetchingCountByPhotosCountValue: setFetchingCountByPhotosCountValueState,
+              setFetchingCountByPhotosDaysValue: setFetchingCountByPhotosDaysValueState,
+              setFetchingDateRangeFrom: setFetchingDateRangeFromState,
+              setFetchingDateRangeTo: setFetchingDateRangeToState,
+              saveMemoSettings: saveMemoSettings,
+              checkIfCanUseWithModal: checkIfCanUseWithModal,
+              getFeatureLimitProcessTimeValue: getFeatureLimitProcessTimeValue,
             },
-            children: e.children,
+            children: providerProps.children,
           });
         }
         const { RangePicker: qn } = n.DatePicker,
@@ -5982,7 +5982,7 @@
             { label: "Last 180 days", value: [s().subtract(180, "day"), s()] },
             { label: "Last 1 year", value: [s().subtract(1, "year"), s()] },
           ];
-        function Wn() {
+        function FetchingQuantityControls() {
           const {
             fetchingCountType: e,
             fetchingCountByPhotosCountValue: i,
@@ -5994,7 +5994,7 @@
             fetchingDateRangeTo: d,
             setFetchingDateRangeFrom: f,
             setFetchingDateRangeTo: h,
-          } = t.useContext(Vn);
+          } = t.useContext(DownloadSettingsContext);
           return r.jsxs("div", {
             children: [
               r.jsx("p", {
@@ -6006,14 +6006,14 @@
                 onChange: (e) => a(e),
                 size: "small",
                 options: [
-                  { label: "Fetch ALL", value: kn.ALL },
-                  { label: "By count", value: kn.BY_PHOTOS_COUNT },
-                  { label: "By days", value: kn.BY_DAYS_COUNT },
-                  { label: "By date range", value: kn.BY_DATE_RANGE },
+                  { label: "Fetch ALL", value: FetchingCountType.ALL },
+                  { label: "By count", value: FetchingCountType.BY_PHOTOS_COUNT },
+                  { label: "By days", value: FetchingCountType.BY_DAYS_COUNT },
+                  { label: "By date range", value: FetchingCountType.BY_DATE_RANGE },
                 ],
               }),
-              e !== kn.ALL && r.jsx(n.Divider, { style: { margin: "8px 0" } }),
-              e === kn.BY_PHOTOS_COUNT &&
+              e !== FetchingCountType.ALL && r.jsx(n.Divider, { style: { margin: "8px 0" } }),
+              e === FetchingCountType.BY_PHOTOS_COUNT &&
                 r.jsxs(n.Space, {
                   children: [
                     r.jsx("span", { children: "Numbers of photos to fetch:" }),
@@ -6028,7 +6028,7 @@
                     r.jsx("span", { children: i }),
                   ],
                 }),
-              e === kn.BY_DAYS_COUNT &&
+              e === FetchingCountType.BY_DAYS_COUNT &&
                 r.jsxs(n.Space, {
                   children: [
                     r.jsx("span", { children: "Days back to fetch:" }),
@@ -6042,7 +6042,7 @@
                     r.jsx("span", { children: o }),
                   ],
                 }),
-              e === kn.BY_DATE_RANGE &&
+              e === FetchingCountType.BY_DATE_RANGE &&
                 r.jsxs(n.Space, {
                   children: [
                     r.jsx("span", { children: "Date range:" }),
@@ -6063,7 +6063,7 @@
         }
         const Yn = { fontSize: 13, fontWeight: 600, marginBottom: 12 },
           Xn = { marginBottom: 4 };
-        function Kn() {
+        function DownloadSettingsPanel() {
           const { isDark: e, isUseQuantityControl: i } = t.useContext(ae),
             [o, s] = t.useState(!1),
             {
@@ -6089,15 +6089,15 @@
               setIsSkipDownloadedFile: D,
               setIsGenFolder: k,
               setIsFullSpeed: O,
-            } = t.useContext(Vn);
+            } = t.useContext(DownloadSettingsContext);
           function A() {
             ((window["show-more-settings"] = 1), s(!0));
           }
           t.useEffect(() => {
             window["show-more-settings"] && s(!0);
           }, []);
-          const I = f !== U.IMAGES_ONLY && f !== U.AUDIO_ONLY,
-            j = f !== U.VIDEOS_ONLY && f !== U.AUDIO_ONLY;
+          const I = f !== DownloadType.IMAGES_ONLY && f !== DownloadType.AUDIO_ONLY,
+            j = f !== DownloadType.VIDEOS_ONLY && f !== DownloadType.AUDIO_ONLY;
           return r.jsxs(n.Space, {
             direction: "vertical",
             size: 0,
@@ -6122,16 +6122,16 @@
                             size: "small",
                             value: f,
                             options: [
-                              { label: "Both", value: U.BOTH },
-                              { label: "Images", value: U.IMAGES_ONLY },
-                              { label: "Videos", value: U.VIDEOS_ONLY },
-                              { label: "Audio", value: U.AUDIO_ONLY },
+                              { label: "Both", value: DownloadType.BOTH },
+                              { label: "Images", value: DownloadType.IMAGES_ONLY },
+                              { label: "Videos", value: DownloadType.VIDEOS_ONLY },
+                              { label: "Audio", value: DownloadType.AUDIO_ONLY },
                             ],
                             onChange: (e) => F(e),
                           }),
                         ],
                       }),
-                      i && r.jsx(Wn, {}),
+                      i && r.jsx(FetchingQuantityControls, {}),
                     ],
                   }),
                 ],
@@ -6161,7 +6161,7 @@
                                         "Image format:",
                                         !0 ===
                                           window.download_albums_for_instagram[
-                                            On.IMAGE_FORMATS
+                                            SettingsFeatureKey.IMAGE_FORMATS
                                           ]?.needUpgrade &&
                                           r.jsx(n.Tooltip, {
                                             title:
@@ -6183,15 +6183,15 @@
                                       options: [
                                         {
                                           label: "original",
-                                          value: V.ORIGINAL,
+                                          value: ImageFormatType.ORIGINAL,
                                         },
-                                        { label: "jpg", value: V.JPG },
-                                        { label: "png", value: V.PNG },
-                                        { label: "webp", value: V.WEBP },
+                                        { label: "jpg", value: ImageFormatType.JPG },
+                                        { label: "png", value: ImageFormatType.PNG },
+                                        { label: "webp", value: ImageFormatType.WEBP },
                                       ],
                                       onChange: (e) => E(e),
                                     }),
-                                    h === V.PNG &&
+                                    h === ImageFormatType.PNG &&
                                       r.jsx("div", {
                                         style: { paddingTop: 4, fontSize: 12 },
                                         children:
@@ -6207,7 +6207,7 @@
                                       "File naming rules",
                                       !0 ===
                                         window.download_albums_for_instagram[
-                                          On.IMAGE_FORMATS
+                                          SettingsFeatureKey.IMAGE_FORMATS
                                         ]?.needUpgrade &&
                                         r.jsx(n.Tooltip, {
                                           title:
@@ -6715,13 +6715,13 @@
               processedCountRef: r,
             } = t.useContext(fe),
             { fetchingCountType: i, fetchingCountByPhotosCountValue: o } =
-              t.useContext(Vn),
+              t.useContext(DownloadSettingsContext),
             a = r.current,
             s = n.current,
             l = e.current;
           let c = !1,
             u = 0;
-          i === kn.BY_PHOTOS_COUNT
+          i === FetchingCountType.BY_PHOTOS_COUNT
             ? ((c = !0), (u = s ? Math.min(l, o) : o))
             : s && ((c = !0), (u = l));
           let d = 0;
@@ -7130,8 +7130,8 @@
             })
           );
         }
-        function Sr() {
-          const { isFullSpeed: e } = t.useContext(Vn),
+        function createAccountRequestThrottle() {
+          const { isFullSpeed: e } = t.useContext(DownloadSettingsContext),
             { step: n, setAvoidAccountRestrictMSRef: r } = t.useContext(fe),
             i = t.useRef(0);
           async function o() {
@@ -7159,14 +7159,14 @@
             { AvoidAccountRestrict: o }
           );
         }
-        function Tr() {
+        function createMediaQuantityGuard() {
           const {
               fetchingCountType: e,
               fetchingCountByPhotosCountValue: n,
               fetchingCountByPhotosDaysValue: r,
               fetchingDateRangeFrom: i,
               fetchingDateRangeTo: o,
-            } = t.useContext(Vn),
+            } = t.useContext(DownloadSettingsContext),
             { isUseQuantityControl: a } = t.useContext(ae),
             { photosArrRef: l } = t.useContext(fe);
           function c(e) {
@@ -7179,12 +7179,12 @@
           }
           function u(t) {
             if (0 === t.length) return [!1, t];
-            if (e === kn.ALL || !a) return [!1, t];
-            if (e === kn.BY_PHOTOS_COUNT && l.current.length + t.length >= n) {
+            if (e === FetchingCountType.ALL || !a) return [!1, t];
+            if (e === FetchingCountType.BY_PHOTOS_COUNT && l.current.length + t.length >= n) {
               const e = t.length - (l.current.length + t.length - n);
               return [!0, (t = t.slice(0, e))];
             }
-            if (e === kn.BY_DAYS_COUNT) {
+            if (e === FetchingCountType.BY_DAYS_COUNT) {
               const e = s()
                   .subtract(r - 1, "day")
                   .startOf("day")
@@ -7194,7 +7194,7 @@
               if (((t = t.filter((t) => t.createdAt >= e)), n === i))
                 return [!0, t];
             }
-            if (e === kn.BY_DATE_RANGE) {
+            if (e === FetchingCountType.BY_DATE_RANGE) {
               if (null === i && null === o) return [!1, t];
               const e = t.length,
                 n = null !== i ? t.filter((e) => e.createdAt < i).length : 0;
@@ -7254,7 +7254,7 @@
         }
         let Dr = 0;
         const kr = e.throttle(Nr, 1e3);
-        function Or() {
+        function createBulkMediaDownloader() {
           const {
               downloadCountRef: e,
               setPhotoStatus: n,
@@ -7271,14 +7271,14 @@
               isDownloadVideoThumbnail: d,
               isMergingVideo: f,
               getFeatureLimitProcessTimeValue: h,
-            } = t.useContext(Vn),
+            } = t.useContext(DownloadSettingsContext),
             { isFileIdDownloaded: g, appendDownloadedFile: p } =
               t.useContext(ye),
             { folderName: m } = t.useContext(ae);
           async function v(t) {
             if (c && g(t.id)) return (i(), n(t.id, "skip"));
-            if (u === U.IMAGES_ONLY && t.isVideo) return (i(), n(t.id, "skip"));
-            if (u === U.AUDIO_ONLY) {
+            if (u === DownloadType.IMAGES_ONLY && t.isVideo) return (i(), n(t.id, "skip"));
+            if (u === DownloadType.AUDIO_ONLY) {
               if (!t.isVideo) return (i(), n(t.id, "skip"));
               if (!t.audioUrl && !t.hightestSource?.audio)
                 return (i(), n(t.id, "skip"));
@@ -7296,7 +7296,7 @@
                 folderName: m,
                 isDownloadVideoThumbnail: d,
                 isMergingVideo: f,
-                isAudioOnly: u === U.AUDIO_ONLY,
+                isAudioOnly: u === DownloadType.AUDIO_ONLY,
                 getFeatureLimitProcessTimeValue: h,
                 isDirect: !1,
               });
@@ -7327,7 +7327,7 @@
           let filename = renderFilenameTemplate({
             rule: getFeatureLimitProcessTimeValue
               ? getFeatureLimitProcessTimeValue({
-                  featureKey: On.FILENAME_RULE,
+                  featureKey: SettingsFeatureKey.FILENAME_RULE,
                   currentIndex: index,
                   currentValue: filenameTemplate,
                 })
@@ -7350,12 +7350,12 @@
             : `${filename}.${getFileExtensionFromUrl(media.uri)}`;
           let effectiveImageFormat = getFeatureLimitProcessTimeValue
             ? getFeatureLimitProcessTimeValue({
-                featureKey: On.IMAGE_FORMATS,
+                featureKey: SettingsFeatureKey.IMAGE_FORMATS,
                 currentIndex: index,
                 currentValue: preferredImageFormat,
               })
             : preferredImageFormat;
-          if (!media.isVideo && effectiveImageFormat !== V.ORIGINAL) {
+          if (!media.isVideo && effectiveImageFormat !== ImageFormatType.ORIGINAL) {
             if (
               effectiveImageFormat !==
               (await Y(media.uri, media.id))
@@ -7574,12 +7574,12 @@
         function Nr() {
           Dr > 0 &&
             (pe().send("consumeFeatureFreeTryByCount", {
-              [On.MERGING_VIDEO]: Dr,
+              [SettingsFeatureKey.MERGING_VIDEO]: Dr,
             }),
             (Dr = 0));
         }
-        function Pr() {
-          const { requestDelay: e, isFullSpeed: n } = t.useContext(Vn),
+        function createRequestDelayController() {
+          const { requestDelay: e, isFullSpeed: n } = t.useContext(DownloadSettingsContext),
             { setRequestDelayMsRef: r } = t.useContext(fe);
           async function i() {
             if (0 === e) return;
@@ -7594,7 +7594,7 @@
           }
           return { requestDelay: i };
         }
-        function Rr() {
+        function createCollectionDownloadPipeline() {
           const {
               fetchQueryRef: e,
               isUseQuantityControl: n,
@@ -7611,13 +7611,13 @@
               increaseProcessedCount: processed,
             } = t.useContext(fe),
             { isSkipDownloadedFile: d, concurrentDownloads: f } =
-              t.useContext(Vn),
+              t.useContext(DownloadSettingsContext),
             { isFileIdDownloaded: h, appendDownloadedFile: g } =
               t.useContext(ye),
-            { AvoidAccountRestrict: p } = Sr(),
-            { requestDelay: m } = Pr(),
-            { download: v } = Or(),
-            { quantityGuard: y } = Tr(),
+            { AvoidAccountRestrict: p } = createAccountRequestThrottle(),
+            { requestDelay: m } = createRequestDelayController(),
+            { download: v } = createBulkMediaDownloader(),
+            { quantityGuard: y } = createMediaQuantityGuard(),
             { removeResumeCursor: w, updateResumeCursor: x } = t.useContext(_r),
             skipped = t.useRef([]),
             paused = t.useRef(null);
@@ -7953,7 +7953,7 @@
                   window.open("https://www.facebook.com/esuitdev", "_blank"),
                 children: "Report a Bug",
               }),
-              window.download_albums_for_instagram[On.FILENAME_RULE]
+              window.download_albums_for_instagram[SettingsFeatureKey.FILENAME_RULE]
                 ?.needUpgrade &&
                 r.jsx(n.Button, {
                   size: "small",
@@ -8131,10 +8131,10 @@
         function Yr(e) {
           const { resumeCursor: i } = t.useContext(_r),
             { resumeDownloadPayload: o } = t.useContext(fe),
-            { checkIfCanUseWithModal: a } = t.useContext(Vn),
+            { checkIfCanUseWithModal: a } = t.useContext(DownloadSettingsContext),
             { requestDirPicker: l, isDirPickerExisted: c } = vr();
           function u() {
-            a(On.RESUME_DOWNLOADING, null, "photo").then((t) => {
+            a(SettingsFeatureKey.RESUME_DOWNLOADING, null, "photo").then((t) => {
               t &&
                 (c()
                   ? ((o.current = i),
@@ -8175,9 +8175,9 @@
               }),
             });
         }
-        function Xr() {
+        function BulkDownloadDialog() {
           const { saveMemoSettings: e, isSkipDownloadedFile: i } =
-              t.useContext(Vn),
+              t.useContext(DownloadSettingsContext),
             { setOpen: o, view: a } = t.useContext(ae),
             {
               step: s,
@@ -8194,7 +8194,7 @@
               getPauseState: getPauseState,
               resetSkipped: resetSkipped,
               getSkipped: getSkipped,
-            } = Rr(),
+            } = createCollectionDownloadPipeline(),
             [pauseState, setPauseState] = t.useState(null);
           function showSkipped(items) {
             if (!items.length) return;
@@ -8329,7 +8329,7 @@
                 ],
               }),
               children: [
-                s === H.OPTIONS && r.jsx(Kn, {}),
+                s === H.OPTIONS && r.jsx(DownloadSettingsPanel, {}),
                 s === H.DOWNLOADING && r.jsx(fr, {}),
                 s === H.DONE &&
                   r.jsx(r.Fragment, {
@@ -8370,8 +8370,8 @@
             })
           );
         }
-        function Kr() {
-          const { saveMemoSettings: e } = t.useContext(Vn),
+        function DownloadOptionsDialog() {
+          const { saveMemoSettings: e } = t.useContext(DownloadSettingsContext),
             { messageApi: i } = t.useContext(L),
             { setOpen: o } = t.useContext(ae);
           function a() {
@@ -8394,7 +8394,7 @@
                 }),
               ],
             }),
-            children: r.jsx(Kn, {}),
+            children: r.jsx(DownloadSettingsPanel, {}),
           });
         }
         function Qr() {
@@ -8407,7 +8407,7 @@
               isSplitFolder: c,
               isDownloadVideoThumbnail: u,
               isMergingVideo: d,
-            } = t.useContext(Vn),
+            } = t.useContext(DownloadSettingsContext),
             { requestDirPicker: f } = vr(),
             [h, g] = t.useState(!0),
             [p, m] = t.useState([]),
@@ -8584,9 +8584,9 @@
             footer: null,
             bodyStyle: { "--secondary-text": "#333" },
             children: [
-              o === $.OPTIONS && r.jsx(Kr, {}),
+              o === $.OPTIONS && r.jsx(DownloadOptionsDialog, {}),
               o === $.SELECT_TO_DOWNLOAD && r.jsx(Qr, {}),
-              o === $.DOWNLOAD_ALBUM && r.jsx(Xr, {}),
+              o === $.DOWNLOAD_ALBUM && r.jsx(BulkDownloadDialog, {}),
             ],
           });
         }
@@ -8635,7 +8635,7 @@
                       ...e,
                     },
                     children: r.jsx(he, {
-                      children: r.jsx(zn, {
+                      children: r.jsx(DownloadSettingsProvider, {
                         children: r.jsx(Cr, {
                           children: r.jsx(we, { children: r.jsx(Jr, {}) }),
                         }),
@@ -19098,7 +19098,7 @@
           }
           return n.toString();
         }
-        async function Ep() {
+        async function downloadCurrentPostFromShortcut() {
           const e = Sp(window.location.href);
           if (e) {
             if (!Cp) {
@@ -19150,7 +19150,7 @@
             });
         }
         async function Fp() {
-          await Ep();
+          await downloadCurrentPostFromShortcut();
         }
         function Dp(e) {
           if (
@@ -19164,7 +19164,7 @@
           }
         }
         function kp() {
-          Ep();
+          downloadCurrentPostFromShortcut();
         }
         let Op = !1;
         function Ap() {
@@ -19173,7 +19173,7 @@
             document.addEventListener("keydown", Dp),
             window.addEventListener("esuitContextMenuDownload", kp));
         }
-        function Ip(e) {
+        function AudioDownloadButton(e) {
           const { messageApi: i } = t.useContext(L),
             [o, a] = t.useState(!1);
           async function s() {
@@ -19276,11 +19276,11 @@
         }
         function jp(e) {
           return X()
-            ? r.jsx(te, { children: r.jsx(Ip, { postId: e.postId }) })
+            ? r.jsx(te, { children: r.jsx(AudioDownloadButton, { postId: e.postId }) })
             : null;
         }
         const Mp = t.memo(jp, (e, t) => e.postId === t.postId);
-        function Np(e) {
+        function createIndividualDownloadActions(e) {
           const { messageApi: n } = t.useContext(L);
           async function r(t, r) {
             e.setIsDownloading(!0);
@@ -19320,7 +19320,7 @@
           return { directDownload: r, downloadPhoto: i };
         }
         const Pp = "PolarisInstapi";
-        function Rp(i) {
+        function HighlightDownloadControls(i) {
           const o = t.useRef(null),
             {
               filenameFormats: s,
@@ -19330,10 +19330,10 @@
               downloadType: d,
               isDownloadVideoThumbnail: f,
               isMergingVideo: h,
-            } = t.useContext(Vn),
+            } = t.useContext(DownloadSettingsContext),
             { messageApi: g } = t.useContext(L),
             [p, m] = t.useState(!1),
-            { directDownload: v, downloadPhoto: y } = Np({
+            { directDownload: v, downloadPhoto: y } = createIndividualDownloadActions({
               setIsDownloading: m,
             });
           function w() {
@@ -19360,7 +19360,7 @@
             const e = await C();
             for (let t = 0; t < e.length; t++) {
               const n = e[t];
-              (d === U.IMAGES_ONLY && n.isVideo) ||
+              (d === DownloadType.IMAGES_ONLY && n.isVideo) ||
                 (await y({
                   photo: n,
                   index: t + 1,
@@ -19476,8 +19476,8 @@
         function Lp(e) {
           return X()
             ? r.jsx(te, {
-                children: r.jsx(zn, {
-                  children: r.jsx(Rp, { reelId: e.reelId }),
+                children: r.jsx(DownloadSettingsProvider, {
+                  children: r.jsx(HighlightDownloadControls, { reelId: e.reelId }),
                 }),
               })
             : "";
@@ -19499,7 +19499,7 @@
           const i = t.useRef(null),
             o = t.useRef(null),
             [s, l] = t.useState(!1),
-            { directDownload: c } = Np({ setIsDownloading: l });
+            { directDownload: c } = createIndividualDownloadActions({ setIsDownloading: l });
           async function u() {
             (resetDuplicateFilenameCounts(), c(e.postId));
           }

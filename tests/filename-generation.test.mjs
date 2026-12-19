@@ -29,7 +29,10 @@ function extractFilenameCode() {
     fieldsStart,
   );
   assert.notEqual(presetsStart, -1);
-  const configEnd = extensionSource.indexOf("jn = {", presetsStart);
+  const configEnd = extensionSource.indexOf(
+    "defaultDownloadSettings = {",
+    presetsStart,
+  );
   assert.notEqual(configEnd, -1);
 
   const fields = extensionSource
@@ -78,10 +81,10 @@ function extractFilenameCode() {
     ),
     `${fields};`,
     presets,
-    "const ae = t.createContext(null), fe = t.createContext(null), Vn = t.createContext(null), ye = t.createContext(null), L = t.createContext(null);",
+    "const ae = t.createContext(null), fe = t.createContext(null), DownloadSettingsContext = t.createContext(null), ye = t.createContext(null), L = t.createContext(null);",
     between(
       extensionSource,
-      "function Or() {",
+      "function createBulkMediaDownloader() {",
       "async function generateAndSaveMedia(options) {",
     ),
     between(
@@ -99,10 +102,14 @@ function extractFilenameCode() {
       "function getSelectedDownloadDirectoryHandle() {",
       "function xr() {",
     ),
-    between(extensionSource, "function Np(e) {", 'const Pp = "PolarisInstapi";'),
     between(
       extensionSource,
-      "function zn(e) {",
+      "function createIndividualDownloadActions(e) {",
+      'const Pp = "PolarisInstapi";',
+    ),
+    between(
+      extensionSource,
+      "function DownloadSettingsProvider(providerProps) {",
       "const { RangePicker: qn } = n.DatePicker,",
     ),
   ].join("\n");
@@ -133,8 +140,12 @@ function createMemoSettingsBridge(defaultMemoConfig) {
   });
 
   vm.runInContext(
-    `${between(backgroundSource, "function ft(a) {", "let je = !1;")}
-     this.registerMemoSettings = ft;`,
+    `${between(
+      backgroundSource,
+      "function registerUIMemoSettingsHandlers(settingsOptions) {",
+      "let je = !1;",
+    )}
+     this.registerMemoSettings = registerUIMemoSettingsHandlers;`,
     context,
   );
   context.registerMemoSettings({
@@ -228,18 +239,18 @@ function createHarness({ href = "https://www.instagram.com/p/example/" } = {}) {
         };
       },
     },
-    V: {
+    ImageFormatType: {
       ORIGINAL: "none",
       PNG: "image/png",
       JPG: "image/jpeg",
       WEBP: "image/webp",
     },
-    U: {
+    DownloadType: {
       BOTH: "both",
       IMAGES_ONLY: "ImagesOnly",
       AUDIO_ONLY: "AudioOnly",
     },
-    On: {
+    SettingsFeatureKey: {
       FILENAME_RULE: "filenameRule",
       IMAGE_FORMATS: "imageFormats",
       MERGING_VIDEO: "mergingVideo",
@@ -276,13 +287,13 @@ function createHarness({ href = "https://www.instagram.com/p/example/" } = {}) {
        getCategoryFolders: getInstagramCollectionFolderSegments
      };
      this.filenameCallers = {
-       individual: Np,
-       bulk: Or,
-       settingsProvider: zn,
+       individual: createIndividualDownloadActions,
+       bulk: createBulkMediaDownloader,
+       settingsProvider: DownloadSettingsProvider,
        contexts: {
          app: ae.contextName,
          download: fe.contextName,
-         settings: Vn.contextName,
+         settings: DownloadSettingsContext.contextName,
          history: ye.contextName,
          messages: L.contextName
        }
@@ -410,7 +421,10 @@ test("keeps the username, date, and file-number preset in both bundles", () => {
   const presetsStart = backgroundSource.indexOf(
     "filenameTemplatePresets = [",
   );
-  const presetsEnd = backgroundSource.indexOf("xt = {", presetsStart);
+  const presetsEnd = backgroundSource.indexOf(
+    "defaultDownloadSettings = {",
+    presetsStart,
+  );
   assert.notEqual(presetsStart, -1);
   assert.notEqual(presetsEnd, -1);
   const backgroundPresets = [
@@ -561,8 +575,8 @@ test("passes direct-download filenames to the background without local suffixing
       useContext: () => ({}),
     },
     s: { unix: (timestamp) => ({ format: (pattern) => formatLocalTimestamp(timestamp, pattern) }) },
-    V: { ORIGINAL: "none" },
-    U: { AUDIO_ONLY: "AudioOnly" },
+    ImageFormatType: { ORIGINAL: "none" },
+    DownloadType: { AUDIO_ONLY: "AudioOnly" },
     W: () => "png",
     pe: () => ({ send: async (...args) => sent.push(args) }),
     __esuitFetch: async () => ({ blob: async () => new Blob(["synthetic"]) }),
@@ -627,7 +641,7 @@ test("persists consecutive filename edits and uses each template for individual 
   await settingsBridge.handlers.get("setUIMemoSettings")(initialSettings);
   let initialSettingsLoaded = false;
 
-  harness.context.jn = {
+  harness.context.defaultDownloadSettings = {
     ...defaultSettings,
     isFullSpeed: false,
     requestDelay: 0,
@@ -638,9 +652,9 @@ test("persists consecutive filename edits and uses each template for individual 
     fetchingDateRangeFrom: null,
     fetchingDateRangeTo: null,
   };
-  harness.context.kn = { ALL: 0, BY_PHOTOS_COUNT: 1, BY_DAYS_COUNT: 2, BY_DATE_RANGE: 3 };
+  harness.context.FetchingCountType = { ALL: 0, BY_PHOTOS_COUNT: 1, BY_DAYS_COUNT: 2, BY_DATE_RANGE: 3 };
   harness.context.h = "synthetic-project";
-  harness.context.Un = ({ onGetMemoSettings }) => {
+  harness.context.createSettingsFeatureAccess = ({ onGetMemoSettings }) => {
     if (!initialSettingsLoaded) {
       initialSettingsLoaded = true;
       onGetMemoSettings(initialSettings);
@@ -781,7 +795,7 @@ test("background download handler keeps the provided filename and uses Chrome do
      ${between(
        backgroundSource,
        "function sanitizeFolderNameSegment(folderName) {",
-       "var Re =",
+       "var DownloadType =",
      )}
      ${between(
        backgroundSource,
