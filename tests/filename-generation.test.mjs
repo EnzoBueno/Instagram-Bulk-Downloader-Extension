@@ -57,17 +57,17 @@ function extractFilenameCode() {
     between(
       extensionSource,
       "function padNumberWithLeadingZeroes(",
-      "function ce(e) {",
+      "function waitForSeconds(seconds) {",
     ),
     between(
       extensionSource,
-      "function ce(e) {",
+      "function waitForSeconds(seconds) {",
       "function removeFileExtension(filename) {",
     ),
     between(
       extensionSource,
       "function removeFileExtension(filename) {",
-      "const fe = t.createContext(null);",
+      "const DownloadLifecycleContext = t.createContext(null);",
     ),
     between(
       extensionSource,
@@ -81,7 +81,7 @@ function extractFilenameCode() {
     ),
     `${fields};`,
     presets,
-    "const ae = t.createContext(null), fe = t.createContext(null), DownloadSettingsContext = t.createContext(null), ye = t.createContext(null), L = t.createContext(null);",
+    "const DownloadDialogContext = t.createContext(null), DownloadLifecycleContext = t.createContext(null), DownloadSettingsContext = t.createContext(null), DownloadHistoryContext = t.createContext(null), L = t.createContext(null);",
     between(
       extensionSource,
       "function createBulkMediaDownloader() {",
@@ -104,7 +104,7 @@ function extractFilenameCode() {
     ),
     between(
       extensionSource,
-      "function createIndividualDownloadActions(e) {",
+      "function createIndividualDownloadActions(downloadActions) {",
       'const Pp = "PolarisInstapi";',
     ),
     between(
@@ -291,10 +291,10 @@ function createHarness({ href = "https://www.instagram.com/p/example/" } = {}) {
        bulk: createBulkMediaDownloader,
        settingsProvider: DownloadSettingsProvider,
        contexts: {
-         app: ae.contextName,
-         download: fe.contextName,
+         app: DownloadDialogContext.contextName,
+         download: DownloadLifecycleContext.contextName,
          settings: DownloadSettingsContext.contextName,
-         history: ye.contextName,
+         history: DownloadHistoryContext.contextName,
          messages: L.contextName
        }
      };`,

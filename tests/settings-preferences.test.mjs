@@ -169,9 +169,9 @@ function createApplicationHarness(handlers, events = []) {
     h: "synthetic-project",
     L: uiContext,
     DownloadSettingsContext: settingsContext,
-    ae: appContext,
-    fe: downloadContext,
-    ye: historyContext,
+    DownloadDialogContext: appContext,
+    DownloadLifecycleContext: downloadContext,
+    DownloadHistoryContext: historyContext,
     defaultDownloadSettings: appDefaults,
     FetchingCountType: {
       ALL: 0,
@@ -191,8 +191,13 @@ function createApplicationHarness(handlers, events = []) {
       AUDIO_ONLY: "AudioOnly",
     },
     ImageFormatType: { ORIGINAL: "none" },
-    H: { OPTIONS: 0, DOWNLOADING: 1, DONE: 2 },
-    $: { DOWNLOAD_ALBUM: "download-album" },
+    BulkDownloadStep: {
+      OPTIONS: 0,
+      SELECTING: 1,
+      DOWNLOADING: 2,
+      DONE: 3,
+    },
+    DownloadDialogView: { DOWNLOAD_ALBUM: "download-album" },
     filenameFields: [],
     normalizeFilenameRule: (value) => String(value).trim(),
     t: {
@@ -263,12 +268,12 @@ function createApplicationHarness(handlers, events = []) {
     Ur: "dialog",
     DownloadSettingsPanel: "settings-controls",
     br: "bulk-primary",
-    Yr: "bulk-secondary",
-    fr: "progress",
-    ur: "empty",
-    cr: "overlay",
+    ResumeDownloadControl: "bulk-secondary",
+    BulkDownloadProgress: "progress",
+    DownloadEmptyState: "empty",
+    DownloadSuccessSummary: "overlay",
     Oe() {},
-    ce: async () => {},
+    waitForSeconds: async () => {},
     yo: async () => [],
     generateAndSaveMedia: async () => {},
   });
@@ -286,7 +291,7 @@ function createApplicationHarness(handlers, events = []) {
      )}
      ${between(extensionSource, "function createBulkMediaDownloader() {", "async function generateAndSaveMedia(options) {")}
      ${between(extensionSource, "function BulkDownloadDialog() {", "function DownloadOptionsDialog() {")}
-     ${between(extensionSource, "function createIndividualDownloadActions(e) {", 'const Pp = "PolarisInstapi";')}
+     ${between(extensionSource, "function createIndividualDownloadActions(downloadActions) {", 'const Pp = "PolarisInstapi";')}
      this.settingsProvider = DownloadSettingsProvider;
      this.bulkDownload = createBulkMediaDownloader;
      this.bulkStartDialog = BulkDownloadDialog;

@@ -26,3 +26,12 @@ Optional QoL improvements:
 - Allow users to create, rename and delete custom presets through the interface.
 - Add descriptive tooltips to filename variables.
 - Improve handling of missing or invalid filename metadata.
+
+Important defects discovered:
+- Resume cursor advances before a batch finishes. Undownloaded media may be omitted after resuming.
+- Cancellation on the final page removes the cursor. An incomplete download may lose its recovery information.
+- Incorrect continuation parameters after HTTP 429. Resuming a paused download may fail.
+- Buffered download history without guaranteed persistence. Recently downloaded media may not be recorded.
+- Individual download loading state not cleared after errors. The download interface can become stuck.
+- Failed downloads consume filename indexes. Sequential filenames may contain gaps.
+- Request-delay indicator inconsistency. Cosmetic progress display issue.

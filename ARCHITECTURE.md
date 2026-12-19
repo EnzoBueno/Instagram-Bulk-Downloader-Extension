@@ -139,9 +139,47 @@ The settings provider starts with app defaults and then receives `getUIMemoSetti
 - The asynchronous initial settings request has no error handler or loading guard. If it fails, defaults remain usable and a subsequent save can replace the existing stored object.
 - `getUIMemoSettings` awaits `getFeaturesDataByPlan` before reading settings, but does not use the returned value. A failure in that unrelated lookup can prevent preference retrieval.
 
+## Download orchestration reconstruction
+
+The download scheduler runs in the injected page app. Instagram enumeration is supplied through the `fetchQueryRef` callback installed by `DownloadDialogContainer`; the background worker handles Chrome Downloads requests and persists download history and resume cursors. The refactor only renamed resolved identifiers. The contexts, object fields, settings, message names, feature gates, and processing order remain unchanged.
+
+| Reconstructed identifier | Responsibility and dependencies |
+| --- | --- |
+| `DownloadDialogView`, `DownloadDialogContext`, `DownloadDialogContainer`, `DownloadDialogController`, `DownloadDialog` | Hold the open/view/collection/folder state and the current enumeration callback; mount the settings, lifecycle, resume, and history providers while the dialog is open. The controller exposes the existing imperative `show`/`hide` behavior. |
+| `BulkDownloadStep`, `DownloadLifecycleContext`, `DownloadLifecycleProvider` | Track `OPTIONS`/`SELECTING`/`DOWNLOADING`/`DONE` and the mutable media list, manual-stop flag, current counts, fetch/request-delay indicators, resume payload, and scan-complete flag. Closing the dialog resets these refs and duplicate picker-name counts. Context property names are intentionally unchanged. |
+| `createCollectionDownloadPipeline` | Fetches pages, applies the quantity guard, filters malformed/already-queued media, schedules media workers up to `concurrentDownloads`, retries eligible failures, and holds in-memory pause state. `startFetchAndDownload`, `processMediaBatch`, and `downloadMediaWithRetries` are its internal stages. |
+| `createBulkMediaDownloader`, `generateAndSaveMedia` | Apply skip/type settings, assign the resumed filename index, generate/write each file, update per-item status and counters, and add successful media IDs to download history. |
+| `getBulkDownloadProgress`, `BulkDownloadProgress`, `BulkDownloadDialog` | Derive the progress display from processed/fetched counts and the configured item limit; start, stop, resume, and finish a bulk run; show skipped failures and the final status summary. |
+| `ResumeCursorContext`, `ResumeCursorProvider`, `ResumeDownloadControl` | Load a collection cursor from the background, expose resume/update/remove operations, apply the existing resume entitlement and directory-picker checks, and pass the cursor into a new bulk run. |
+| `DownloadHistoryContext`, `DownloadHistoryProvider`, `useDownloadHistory` | Load the existing `downloadedFilesId` bucket and expose downloaded-ID lookup, append, and clear operations. Appends are buffered and sent to the background through the existing `appendDownloadedFilesId` message. |
+| `createIndividualDownloadActions`, `downloadCurrentPostFromShortcut`, `AudioDownloadButton`, `SelectMediaDownloadDialog`, `HighlightDownloadControls` | Coordinate post-level, hotkey/context-menu, audio-only, selected-media, and Highlight workflows. These are separate sequential paths; they do not all use the collection queue or its progress/history bookkeeping. |
+
+### Bulk lifecycle and state transitions
+
+1. `DownloadDialogContainer` installs a `fetchQueryRef` when opened for a collection or selection flow. `DownloadLifecycleProvider` starts with stop set, step `OPTIONS`, empty media, zero counters, and an unset resume payload. Closing resets lifecycle refs and the in-page duplicate filename map.
+2. The bulk start handler saves the current settings, clears the skipped-error list and pause state, clears the stop flag, enters `DOWNLOADING`, and calls `startFetchAndDownload`. Resume first checks the existing entitlement and directory picker, copies the saved cursor to `resumeDownloadPayload`, then continues from its cursor/index.
+3. Each collection page is fetched serially. The query receives the unchanged `isSkipDownloadedFile` config and history lookup/append methods. Quantity limiting and validation occur before media are added to `photosArrRef`; each accepted page increments `totalMediaFound`.
+4. The page's `needSavedCursor` is persisted before its media batch is drained. `processMediaBatch` launches `downloadMediaWithRetries` workers and waits at the configured concurrency cap. Successful, skipped, and terminally failed items receive `done`, `skip`, or `error` status; `processedCountRef` tracks these outcomes.
+5. After a successful media write, `downloadCountRef` increments the attempted-download index, `appendDownloadedFile` records the media ID for the throttled history write, and a short per-item delay is applied. Existing-history/type skips increment processed count but do not consume a download index. A generation failure does consume an index because that counter increments before the write.
+6. Between pages, the pipeline applies account-request pacing unless the page says to skip waiting, applies `requestDelay` unless `isFullSpeed` is enabled, and checks the manual-stop ref. The progress UI uses the configured count limit while scanning, then the fetched count when scanning is complete.
+7. HTTP 429/authentication restrictions pause the run. Enumeration pauses retain page parameters; media pauses retain waiting media in memory. Other enumeration failures are retried up to three attempts (GraphQL schema errors stop immediately); other media failures are retried up to three attempts and then included in the skipped summary. A finished page chain sets scan complete, waits two seconds, and removes the resume cursor.
+8. Individual post actions fetch the post media and saved settings, then generate files sequentially. The hotkey/context-menu path has its own lock and `finally` cleanup; the audio path has its own spinner and `finally`; selected-media and Highlight flows fetch their own item arrays and loop separately.
+
+The queue and lifecycle depend on the page-app settings/context providers, `fetchQueryRef` adapters for the active Instagram collection, `generateAndSaveMedia` for filename and file writing, and the background message client for history/resume persistence. The worker's storage buckets remain `downloadedFilesId` and `resumeCursor`; messages remain `getDownloadedFilesId`, `appendDownloadedFilesId`, `clearDownloadedFilesId`, `getResumeCursor`, `setResumeCursor`, `removeResumeCursor`, and `downloadFileByUri`.
+
+### Orchestration findings not fixed in this phase
+
+- Stop is cooperative, not abortive: it prevents scheduling later media/pages but does not cancel in-flight fetches or writes. If stop is set while the final page still has queued media, the current code nevertheless marks the scan complete and removes its resume cursor; the synthetic test records this behavior.
+- Resume cursors are advanced before a page's media batch finishes. An interruption/reload can therefore resume after that page without serializing its still-waiting media. The in-memory 429/auth pause retains waiting media only for the current page lifetime.
+- On enumeration HTTP 429/auth pauses, the continuation currently assigns the saved-page boolean to `nextParams` instead of the original page parameters. Resume semantics for that case need browser-level verification; this was not changed.
+- `downloadCountRef` advances before file generation, so an exhausted/failed media item consumes a filename/resume index. `processedCountRef` counts completed, filtered, and terminally failed items and is not the same counter.
+- `createIndividualDownloadActions` clears its downloading flag only on success. A metadata/settings/generation rejection can leave that individual UI in its loading state; the separate hotkey and audio paths do have `finally` cleanup.
+- Download-history writes are buffered behind a five-second throttle and have no explicit provider-unmount flush. Verify that pending IDs survive closing the page or extension context promptly after a download.
+- The configured request-delay indicator is set only when the delay exceeds one second, although a one-second delay is still awaited. This is a display limitation, not a scheduler change in this phase.
+
 ### Automated reproduction
 
-From the extension root, with Node.js 22.16.0, run `node --test`. This runs all filename regression tests in [`filename-generation.test.mjs`](./tests/filename-generation.test.mjs) and settings regression tests in [`settings-preferences.test.mjs`](./tests/settings-preferences.test.mjs), using synthetic media/settings and mocked Chrome storage/messaging; it does not contact Instagram or read personal browser data. Syntax checks are `node --check injects/index.js`, `node --check assets/index.ts-qnr4TIc5.js`, `node --check tests/filename-generation.test.mjs`, and `node --check tests/settings-preferences.test.mjs`.
+From the extension root, with Node.js 22.16.0, run `node --test`. This runs the filename, settings, and download-orchestration tests in [`filename-generation.test.mjs`](./tests/filename-generation.test.mjs), [`settings-preferences.test.mjs`](./tests/settings-preferences.test.mjs), and [`download-orchestration.test.mjs`](./tests/download-orchestration.test.mjs), using synthetic media/settings and mocked Chrome storage/messaging/timers; it does not contact Instagram or read personal browser data. Syntax checks are `node --check injects/index.js`, `node --check assets/index.ts-qnr4TIc5.js`, `node --check tests/filename-generation.test.mjs`, `node --check tests/settings-preferences.test.mjs`, and `node --check tests/download-orchestration.test.mjs`.
 
 Remaining ambiguities and manual checks:
 
@@ -149,6 +187,7 @@ Remaining ambiguities and manual checks:
 - Check File System Access API permission failures, duplicate suffixes across page reloads, and Chrome download naming/conflict behavior in both picker and direct-download modes.
 - A browser run against representative public Posts, Reels, Stories, Highlights, videos, and carousels is still needed to validate current Instagram metadata and script integration. Automated tests deliberately do not contact Instagram.
 - In Chrome, edit and save each settings group, reopen Options and reload the extension to confirm persistence; verify the separate Save and bulk-start actions, plus individual, hotkey, audio, and bulk download paths. Test two already-open Instagram tabs to confirm the documented stale-provider behavior before considering any synchronization fix.
+- In Chrome with synthetic/controlled pages where practical, verify Stop during an in-flight download, Stop with queued items on the final page, resuming after a 429/authentication pause, and persistence after a rapid close/reload. Confirm the saved-collection and profile cursor adapters resume from the intended page parameters.
 
 ## Suggested future source boundaries
 

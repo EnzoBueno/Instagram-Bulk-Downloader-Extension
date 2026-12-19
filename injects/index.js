@@ -425,19 +425,19 @@
             })
           );
         }
-        var $ = ((e) => (
+        var DownloadDialogView = ((e) => (
             (e[(e.OPTIONS = 0)] = "OPTIONS"),
             (e[(e.SELECT_TO_DOWNLOAD = 1)] = "SELECT_TO_DOWNLOAD"),
             (e[(e.DOWNLOAD_ALBUM = 2)] = "DOWNLOAD_ALBUM"),
             e
-          ))($ || {}),
-          H = ((e) => (
+          ))(DownloadDialogView || {}),
+          BulkDownloadStep = ((e) => (
             (e[(e.OPTIONS = 0)] = "OPTIONS"),
             (e[(e.SELECTING = 1)] = "SELECTING"),
             (e[(e.DOWNLOADING = 2)] = "DOWNLOADING"),
             (e[(e.DONE = 3)] = "DONE"),
             e
-          ))(H || {}),
+          ))(BulkDownloadStep || {}),
           DownloadType = ((e) => (
             (e.BOTH = "both"),
             (e.VIDEOS_ONLY = "VideosOnly"),
@@ -647,7 +647,7 @@
             })
           );
         }
-        const ae = t.createContext(null);
+        const DownloadDialogContext = t.createContext(null);
         function getBasenameFromUrl(url) {
           const pathname = new URL(url).pathname,
             lastSlashIndex = pathname.lastIndexOf("/");
@@ -661,11 +661,11 @@
             paddedValue = "0" + paddedValue;
           return paddedValue;
         }
-        function ce(e) {
-          return new Promise((t) => {
+        function waitForSeconds(seconds) {
+          return new Promise((resolveDelay) => {
             setTimeout(() => {
-              t();
-            }, 1e3 * e);
+              resolveDelay();
+            }, 1e3 * seconds);
           });
         }
         function removeFileExtension(filename) {
@@ -675,105 +675,105 @@
         function resetDuplicateFilenameCounts() {
           window.downloadedFilenameCountMap = {};
         }
-        const fe = t.createContext(null);
-        function he(e) {
-          const { open: n } = t.useContext(ae),
-            i = t.useRef(!0),
-            o = t.useRef([]),
-            a = t.useRef(0),
-            s = t.useRef(0),
-            l = t.useRef(0),
-            c = t.useRef(!1),
-            u = t.useRef(null),
-            d = t.useRef(0),
-            f = t.useRef(!1),
-            h = t.useRef(0),
-            [g, p] = t.useState(0),
-            [m, v] = t.useState(H.OPTIONS);
-          function y() {
-            ((i.current = !0),
-              (s.current = 0),
-              (l.current = 0),
-              (c.current = !1),
-              (a.current = 0),
-              (u.current = null),
-              (o.current = []),
-              (d.current = 0),
-              (f.current = !1),
-              (h.current = 0),
+        const DownloadLifecycleContext = t.createContext(null);
+        function DownloadLifecycleProvider(providerProps) {
+          const { open: isDialogOpen } = t.useContext(DownloadDialogContext),
+            isStopManuallyRef = t.useRef(!0),
+            photosArrRef = t.useRef([]),
+            downloadCountRef = t.useRef(0),
+            avoidAccountRestrictMSRef = t.useRef(0),
+            requestDelayMSRef = t.useRef(0),
+            isFetchingNextPageRef = t.useRef(!1),
+            resumeDownloadPayloadRef = t.useRef(null),
+            totalMediaFoundRef = t.useRef(0),
+            scanCompleteRef = t.useRef(!1),
+            processedCountRef = t.useRef(0),
+            [uiRevision, setUIRevision] = t.useState(0),
+            [step, setStep] = t.useState(BulkDownloadStep.OPTIONS);
+          function resetStatus() {
+            ((isStopManuallyRef.current = !0),
+              (avoidAccountRestrictMSRef.current = 0),
+              (requestDelayMSRef.current = 0),
+              (isFetchingNextPageRef.current = !1),
+              (downloadCountRef.current = 0),
+              (resumeDownloadPayloadRef.current = null),
+              (photosArrRef.current = []),
+              (totalMediaFoundRef.current = 0),
+              (scanCompleteRef.current = !1),
+              (processedCountRef.current = 0),
               resetDuplicateFilenameCounts(),
-              v(H.OPTIONS),
-              w());
+              setStep(BulkDownloadStep.OPTIONS),
+              updateUI());
           }
           t.useEffect(() => {
-            !n && y();
-          }, [n]);
-          const w = () => {
-              p(Math.random);
+            !isDialogOpen && resetStatus();
+          }, [isDialogOpen]);
+          const updateUI = () => {
+              setUIRevision(Math.random);
             },
-            x = (e) => {
-              ((o.current = e), w());
+            setPhotos = (newPhotos) => {
+              ((photosArrRef.current = newPhotos), updateUI());
             },
-            b = (e) => {
-              ((o.current = o.current.concat(e)), w());
+            appendPhotos = (newPhotos) => {
+              ((photosArrRef.current = photosArrRef.current.concat(newPhotos)), updateUI());
             },
-            _ = (e, t) => {
-              const n = o.current.find((t) => t.id === e);
-              n && ((n.status = t), w());
+            setPhotoStatus = (mediaId, status) => {
+              const currentMedia = photosArrRef.current.find((media) => media.id === mediaId);
+              currentMedia && ((currentMedia.status = status), updateUI());
             },
-            C = () => {
-              x([]);
+            clearPhotos = () => {
+              setPhotos([]);
             };
-          function S() {
-            ((a.current += 1), w());
+          function increaseDownloadCount() {
+            ((downloadCountRef.current += 1), updateUI());
           }
-          function T(e) {
-            ((s.current = e), w());
+          function setAvoidAccountRestrictMS(delayMs) {
+            ((avoidAccountRestrictMSRef.current = delayMs), updateUI());
           }
-          function E(e) {
-            ((l.current = e), w());
+          function setRequestDelayMS(delayMs) {
+            ((requestDelayMSRef.current = delayMs), updateUI());
           }
-          function F(e) {
-            ((c.current = e), w());
+          function setIsFetchingNextPage(isFetching) {
+            ((isFetchingNextPageRef.current = isFetching), updateUI());
           }
-          function D(e) {
-            ((d.current = e), w());
+          function setTotalMediaFound(totalMediaFound) {
+            ((totalMediaFoundRef.current = totalMediaFound), updateUI());
           }
-          function k(e) {
-            ((f.current = e), w());
+          function setScanComplete(isScanComplete) {
+            ((scanCompleteRef.current = isScanComplete), updateUI());
           }
-          function O() {
-            ((h.current += 1), w());
+          function increaseProcessedCount() {
+            ((processedCountRef.current += 1), updateUI());
           }
-          return r.jsx(fe.Provider, {
+          return r.jsx(DownloadLifecycleContext.Provider, {
             value: {
-              isStopManually: i,
-              photosArrRef: o,
-              downloadCountRef: a,
-              avoidAccountRestrictMSRef: s,
-              setAvoidAccountRestrictMSRef: T,
-              requestDelayMsRef: l,
-              setRequestDelayMsRef: E,
-              increaseDownloadCount: S,
-              isFetchingNextPageRef: c,
-              setIsFetchingNextPageRef: F,
-              resumeDownloadPayload: u,
-              totalMediaFound: d,
-              scanComplete: f,
-              processedCountRef: h,
-              setTotalMediaFound: D,
-              setScanComplete: k,
-              increaseProcessedCount: O,
-              setPhotos: x,
-              appendPhotos: b,
-              setPhotoStatus: _,
-              clearPhotos: C,
-              setStep: v,
-              step: m,
-              resetStatus: y,
-              updateUI: w,
+              isStopManually: isStopManuallyRef,
+              photosArrRef: photosArrRef,
+              downloadCountRef: downloadCountRef,
+              avoidAccountRestrictMSRef: avoidAccountRestrictMSRef,
+              setAvoidAccountRestrictMSRef: setAvoidAccountRestrictMS,
+              requestDelayMsRef: requestDelayMSRef,
+              setRequestDelayMsRef: setRequestDelayMS,
+              increaseDownloadCount: increaseDownloadCount,
+              isFetchingNextPageRef: isFetchingNextPageRef,
+              setIsFetchingNextPageRef: setIsFetchingNextPage,
+              resumeDownloadPayload: resumeDownloadPayloadRef,
+              totalMediaFound: totalMediaFoundRef,
+              scanComplete: scanCompleteRef,
+              processedCountRef: processedCountRef,
+              setTotalMediaFound: setTotalMediaFound,
+              setScanComplete: setScanComplete,
+              increaseProcessedCount: increaseProcessedCount,
+              setPhotos: setPhotos,
+              appendPhotos: appendPhotos,
+              setPhotoStatus: setPhotoStatus,
+              clearPhotos: clearPhotos,
+              setStep: setStep,
+              step: step,
+              resetStatus: resetStatus,
+              updateUI: updateUI,
             },
-            children: e.children,
+            children: providerProps.children,
           });
         }
         let ge = new (class {
@@ -883,55 +883,55 @@
         function pe() {
           return ge;
         }
-        let me = [];
-        function ve() {
-          const n = t.useRef([]),
-            r = t.useMemo(() => e.throttle(i, 5e3), []);
-          function i() {
-            (pe().send("appendDownloadedFilesId", me), (me = []));
+        let pendingDownloadedFileIds = [];
+        function useDownloadHistory() {
+          const downloadedFileIdsRef = t.useRef([]),
+            throttledPersistDownloadedFileIds = t.useMemo(() => e.throttle(persistPendingDownloadedFileIds, 5e3), []);
+          function persistPendingDownloadedFileIds() {
+            (pe().send("appendDownloadedFilesId", pendingDownloadedFileIds), (pendingDownloadedFileIds = []));
           }
-          function o(e) {
-            return n.current.includes(e);
+          function isFileIdDownloaded(mediaId) {
+            return downloadedFileIdsRef.current.includes(mediaId);
           }
-          function a(e) {
-            n.current.includes(e) ||
-              me.includes(e) ||
-              (n.current.push(e), me.push(e), r());
+          function appendDownloadedFile(mediaId) {
+            downloadedFileIdsRef.current.includes(mediaId) ||
+              pendingDownloadedFileIds.includes(mediaId) ||
+              (downloadedFileIdsRef.current.push(mediaId), pendingDownloadedFileIds.push(mediaId), throttledPersistDownloadedFileIds());
           }
           return (
             t.useEffect(() => {
               pe()
                 .send("getDownloadedFilesId")
-                .then((e) => {
-                  n.current = e;
+                .then((storedIds) => {
+                  downloadedFileIdsRef.current = storedIds;
                 });
             }, []),
             {
-              isFileIdDownloaded: o,
-              appendDownloadedFile: a,
-              downloadedFilesId: n,
+              isFileIdDownloaded: isFileIdDownloaded,
+              appendDownloadedFile: appendDownloadedFile,
+              downloadedFilesId: downloadedFileIdsRef,
             }
           );
         }
-        const ye = t.createContext(null);
-        function we(e) {
-          const { updateUI: n } = t.useContext(fe),
+        const DownloadHistoryContext = t.createContext(null);
+        function DownloadHistoryProvider(providerProps) {
+          const { updateUI: updateUI } = t.useContext(DownloadLifecycleContext),
             {
-              isFileIdDownloaded: i,
-              appendDownloadedFile: o,
-              downloadedFilesId: a,
-            } = ve();
-          function s() {
-            ((a.current = []), pe().send("clearDownloadedFilesId"), n());
+              isFileIdDownloaded: isFileIdDownloaded,
+              appendDownloadedFile: appendDownloadedFile,
+              downloadedFilesId: downloadedFileIdsRef,
+            } = useDownloadHistory();
+          function clearDownloadedFilesIdCache() {
+            ((downloadedFileIdsRef.current = []), pe().send("clearDownloadedFilesId"), updateUI());
           }
-          return r.jsx(ye.Provider, {
+          return r.jsx(DownloadHistoryContext.Provider, {
             value: {
-              downloadedFilesId: a,
-              isFileIdDownloaded: i,
-              appendDownloadedFile: o,
-              clearDownloadedFilesIdCache: s,
+              downloadedFilesId: downloadedFileIdsRef,
+              isFileIdDownloaded: isFileIdDownloaded,
+              appendDownloadedFile: appendDownloadedFile,
+              clearDownloadedFilesIdCache: clearDownloadedFilesIdCache,
             },
-            children: e.children,
+            children: providerProps.children,
           });
         }
         function xe(e) {
@@ -6064,7 +6064,7 @@
         const Yn = { fontSize: 13, fontWeight: 600, marginBottom: 12 },
           Xn = { marginBottom: 4 };
         function DownloadSettingsPanel() {
-          const { isDark: e, isUseQuantityControl: i } = t.useContext(ae),
+          const { isDark: e, isUseQuantityControl: i } = t.useContext(DownloadDialogContext),
             [o, s] = t.useState(!1),
             {
               isFullSpeed: l,
@@ -6668,8 +6668,8 @@
             ],
           });
         }
-        function cr() {
-          const { downloadCountRef: e } = t.useContext(fe);
+        function DownloadSuccessSummary() {
+          const { downloadCountRef: downloadCountRef } = t.useContext(DownloadLifecycleContext);
           return r.jsx(r.Fragment, {
             children: r.jsx(n.Alert, {
               type: "success",
@@ -6682,7 +6682,7 @@
                     style: { fontSize: 24, margin: "8px 0px" },
                     children: "🎉🎉🎉 Download Successful",
                   }),
-                  r.jsxs("div", { children: [e.current, " photos"] }),
+                  r.jsxs("div", { children: [downloadCountRef.current, " photos"] }),
                   r.jsx(lr, { extLink: g }),
                   r.jsx(ir, {
                     perRow: 2,
@@ -6697,7 +6697,7 @@
             }),
           });
         }
-        function ur() {
+        function DownloadEmptyState() {
           return r.jsx(n.Alert, {
             type: "error",
             message: r.jsxs(n.Space, {
@@ -6708,67 +6708,67 @@
             }),
           });
         }
-        function dr() {
+        function getBulkDownloadProgress() {
           const {
-              totalMediaFound: e,
-              scanComplete: n,
-              processedCountRef: r,
-            } = t.useContext(fe),
-            { fetchingCountType: i, fetchingCountByPhotosCountValue: o } =
+              totalMediaFound: totalMediaFoundRef,
+              scanComplete: scanCompleteRef,
+              processedCountRef: processedCountRef,
+            } = t.useContext(DownloadLifecycleContext),
+            { fetchingCountType: fetchingCountType, fetchingCountByPhotosCountValue: countLimit } =
               t.useContext(DownloadSettingsContext),
-            a = r.current,
-            s = n.current,
-            l = e.current;
-          let c = !1,
-            u = 0;
-          i === FetchingCountType.BY_PHOTOS_COUNT
-            ? ((c = !0), (u = s ? Math.min(l, o) : o))
-            : s && ((c = !0), (u = l));
-          let d = 0;
+            processedCount = processedCountRef.current,
+            isScanComplete = scanCompleteRef.current,
+            fetchedMediaCount = totalMediaFoundRef.current;
+          let isKnownTotal = !1,
+            targetCount = 0;
+          fetchingCountType === FetchingCountType.BY_PHOTOS_COUNT
+            ? ((isKnownTotal = !0), (targetCount = isScanComplete ? Math.min(fetchedMediaCount, countLimit) : countLimit))
+            : isScanComplete && ((isKnownTotal = !0), (targetCount = fetchedMediaCount));
+          let percent = 0;
           return (
-            c && u > 0
-              ? (d = Math.min(Math.round((a / u) * 100), 100))
-              : !s && l > 0 && (d = Math.min(Math.round((a / l) * 100), 100)),
+            isKnownTotal && targetCount > 0
+              ? (percent = Math.min(Math.round((processedCount / targetCount) * 100), 100))
+              : !isScanComplete && fetchedMediaCount > 0 && (percent = Math.min(Math.round((processedCount / fetchedMediaCount) * 100), 100)),
             {
-              isKnownTotal: c,
-              total: u,
-              processed: a,
-              percent: d,
-              scanComplete: s,
+              isKnownTotal: isKnownTotal,
+              total: targetCount,
+              processed: processedCount,
+              percent: percent,
+              scanComplete: isScanComplete,
             }
           );
         }
-        function fr(e) {
+        function BulkDownloadProgress(progressProps) {
           const {
-              photosArrRef: i,
-              isFetchingNextPageRef: o,
-              avoidAccountRestrictMSRef: s,
-              requestDelayMsRef: l,
-            } = t.useContext(fe),
-            c = t.useRef(),
-            u = dr();
+              photosArrRef: photosArrRef,
+              isFetchingNextPageRef: isFetchingNextPageRef,
+              avoidAccountRestrictMSRef: avoidAccountRestrictMSRef,
+              requestDelayMsRef: requestDelayMSRef,
+            } = t.useContext(DownloadLifecycleContext),
+            mediaListRef = t.useRef(),
+            progress = getBulkDownloadProgress();
           return (
             t.useEffect(() => {
-              c.current && (c.current.scrollTop = c.current.scrollHeight);
-            }, [i.current]),
+              mediaListRef.current && (mediaListRef.current.scrollTop = mediaListRef.current.scrollHeight);
+            }, [photosArrRef.current]),
             r.jsxs(n.Space, {
               direction: "vertical",
               size: 8,
               style: { width: "100%", position: "relative" },
               children: [
                 r.jsx("div", {
-                  children: u.isKnownTotal
-                    ? `Downloaded ${u.processed}/${u.total} (${u.percent}%)`
-                    : `Downloaded ${u.processed} items... scanning`,
+                  children: progress.isKnownTotal
+                    ? `Downloaded ${progress.processed}/${progress.total} (${progress.percent}%)`
+                    : `Downloaded ${progress.processed} items... scanning`,
                 }),
                 r.jsx(n.Progress, {
-                  percent: u.percent,
-                  status: u.scanComplete ? void 0 : "active",
+                  percent: progress.percent,
+                  status: progress.scanComplete ? void 0 : "active",
                   size: "small",
                   showInfo: !1,
                 }),
                 r.jsx("div", {
-                  ref: c,
+                  ref: mediaListRef,
                   style: {
                     height: 350,
                     width: "100%",
@@ -6776,7 +6776,7 @@
                     overflowX: "hidden",
                     position: "relative",
                   },
-                  children: i.current.slice(-320).map((e) =>
+                  children: photosArrRef.current.slice(-320).map((media) =>
                     r.jsxs(
                       "div",
                       {
@@ -6793,7 +6793,7 @@
                         children: [
                           r.jsx("div", {
                             style: {
-                              backgroundImage: `url(${e.thumbnail})`,
+                              backgroundImage: `url(${media.thumbnail})`,
                               width: 50,
                               height: 50,
                               backgroundPosition: "center",
@@ -6802,19 +6802,19 @@
                               borderRadius: 4,
                             },
                           }),
-                          "waiting" !== e.status &&
+                          "waiting" !== media.status &&
                             r.jsxs(hr, {
                               children: [
-                                "done" === e.status &&
+                                "done" === media.status &&
                                   r.jsx(a.CheckOutlined, {
                                     style: { color: "#A3E636", fontSize: 24 },
                                   }),
-                                "skip" === e.status &&
+                                "skip" === media.status &&
                                   r.jsx("span", {
                                     style: { fontSize: 14, color: "#fff" },
                                     children: "skip",
                                   }),
-                                "error" === e.status &&
+                                "error" === media.status &&
                                   r.jsx(a.CloseOutlined, {
                                     style: { fontSize: 24, color: "#f20" },
                                   }),
@@ -6822,14 +6822,14 @@
                             }),
                         ],
                       },
-                      e.id,
+                      media.id,
                     ),
                   ),
                 }),
-                e.children ? e.children : r.jsx(r.Fragment, {}),
+                progressProps.children ? progressProps.children : r.jsx(r.Fragment, {}),
                 r.jsxs("div", {
                   children: [
-                    o.current
+                    isFetchingNextPageRef.current
                       ? r.jsxs("span", {
                           children: [
                             r.jsx(n.Spin, { size: "small" }),
@@ -6840,7 +6840,7 @@
                           ],
                         })
                       : r.jsx(r.Fragment, {}),
-                    l.current
+                    requestDelayMSRef.current
                       ? r.jsxs("span", {
                           children: [
                             r.jsx(n.Spin, { size: "small" }),
@@ -6849,14 +6849,14 @@
                               children: [
                                 "Request delay, please wait for",
                                 " ",
-                                (l.current / 1e3).toFixed(1),
+                                (requestDelayMSRef.current / 1e3).toFixed(1),
                                 " seconds.",
                               ],
                             }),
                           ],
                         })
                       : r.jsx(r.Fragment, {}),
-                    s.current
+                    avoidAccountRestrictMSRef.current
                       ? r.jsxs("span", {
                           children: [
                             r.jsx(n.Spin, { size: "small" }),
@@ -6865,7 +6865,7 @@
                               children: [
                                 "To avoid account restrictions, please wait for",
                                 " ",
-                                (s.current / 1e3).toFixed(1),
+                                (avoidAccountRestrictMSRef.current / 1e3).toFixed(1),
                                 " seconds.",
                               ],
                             }),
@@ -7086,133 +7086,133 @@
           );
         }
         window[mr] = {};
-        const _r = t.createContext(null);
-        function Cr(e) {
-          const { collectionId: n, open: i } = t.useContext(ae),
-            { downloadCountRef: o, resumeDownloadPayload: a } =
-              t.useContext(fe),
-            s = pe(),
-            [l, c] = t.useState(null);
-          function u(e) {
-            if (!n) return;
-            if (a.current && a.current?.lastCursor === e) return;
-            const t = a.current?.lastIndex ?? 0;
-            s.send("setResumeCursor", {
-              collectionToken: n,
-              lastCursor: e,
-              lastIndex: o.current + t,
+        const ResumeCursorContext = t.createContext(null);
+        function ResumeCursorProvider(providerProps) {
+          const { collectionId: collectionId, open: isDialogOpen } = t.useContext(DownloadDialogContext),
+            { downloadCountRef: downloadCountRef, resumeDownloadPayload: resumeDownloadPayloadRef } =
+              t.useContext(DownloadLifecycleContext),
+            messageClient = pe(),
+            [resumeCursor, setResumeCursor] = t.useState(null);
+          function updateResumeCursor(cursor) {
+            if (!collectionId) return;
+            if (resumeDownloadPayloadRef.current && resumeDownloadPayloadRef.current?.lastCursor === cursor) return;
+            const previousResumeIndex = resumeDownloadPayloadRef.current?.lastIndex ?? 0;
+            messageClient.send("setResumeCursor", {
+              collectionToken: collectionId,
+              lastCursor: cursor,
+              lastIndex: downloadCountRef.current + previousResumeIndex,
             });
           }
-          function d() {
-            return n && s.send("removeResumeCursor", n);
+          function removeResumeCursor() {
+            return collectionId && messageClient.send("removeResumeCursor", collectionId);
           }
           return (
             t.useEffect(() => {
-              n &&
-                i &&
-                s
-                  .send("getResumeCursor", n)
-                  .then((e) => {
-                    c(e);
+              collectionId &&
+                isDialogOpen &&
+                messageClient
+                  .send("getResumeCursor", collectionId)
+                  .then((restoredCursor) => {
+                    setResumeCursor(restoredCursor);
                   })
                   .catch((error) => {
                     (console.error("Failed to restore resume cursor:", error),
-                      c(null));
+                      setResumeCursor(null));
                   });
-            }, [n, i]),
-            r.jsx(_r.Provider, {
+            }, [collectionId, isDialogOpen]),
+            r.jsx(ResumeCursorContext.Provider, {
               value: {
-                resumeCursor: l,
-                updateResumeCursor: u,
-                removeResumeCursor: d,
+                resumeCursor: resumeCursor,
+                updateResumeCursor: updateResumeCursor,
+                removeResumeCursor: removeResumeCursor,
               },
-              children: e.children,
+              children: providerProps.children,
             })
           );
         }
         function createAccountRequestThrottle() {
-          const { isFullSpeed: e } = t.useContext(DownloadSettingsContext),
-            { step: n, setAvoidAccountRestrictMSRef: r } = t.useContext(fe),
-            i = t.useRef(0);
-          async function o() {
-            if (e) return;
-            i.current += 1;
-            let t = 10 * i.current;
+          const { isFullSpeed: isFullSpeed } = t.useContext(DownloadSettingsContext),
+            { step: step, setAvoidAccountRestrictMSRef: setAvoidAccountRestrictMSRef } = t.useContext(DownloadLifecycleContext),
+            throttleAttemptRef = t.useRef(0);
+          async function waitBeforeAccountRequest() {
+            if (isFullSpeed) return;
+            throttleAttemptRef.current += 1;
+            let delayMs = 10 * throttleAttemptRef.current;
             return (
-              (t = Math.ceil(Math.random() * t + 500)),
-              t < 3e3
-                ? r(0)
-                : t > 5e3
-                  ? ((i.current = 0), void r(0))
-                  : (r(t),
-                    void (await new Promise((e) =>
+              (delayMs = Math.ceil(Math.random() * delayMs + 500)),
+              delayMs < 3e3
+                ? setAvoidAccountRestrictMSRef(0)
+                : delayMs > 5e3
+                  ? ((throttleAttemptRef.current = 0), void setAvoidAccountRestrictMSRef(0))
+                  : (setAvoidAccountRestrictMSRef(delayMs),
+                    void (await new Promise((resolveDelay) =>
                       setTimeout(() => {
-                        (r(0), e());
-                      }, t),
+                        (setAvoidAccountRestrictMSRef(0), resolveDelay());
+                      }, delayMs),
                     )))
             );
           }
           return (
             t.useEffect(() => {
-              i.current = 0;
-            }, [n]),
-            { AvoidAccountRestrict: o }
+              throttleAttemptRef.current = 0;
+            }, [step]),
+            { AvoidAccountRestrict: waitBeforeAccountRequest }
           );
         }
         function createMediaQuantityGuard() {
           const {
-              fetchingCountType: e,
-              fetchingCountByPhotosCountValue: n,
-              fetchingCountByPhotosDaysValue: r,
-              fetchingDateRangeFrom: i,
-              fetchingDateRangeTo: o,
+              fetchingCountType: fetchingCountType,
+              fetchingCountByPhotosCountValue: fetchingCountByPhotosCountValue,
+              fetchingCountByPhotosDaysValue: fetchingCountByPhotosDaysValue,
+              fetchingDateRangeFrom: fetchingDateRangeFrom,
+              fetchingDateRangeTo: fetchingDateRangeTo,
             } = t.useContext(DownloadSettingsContext),
-            { isUseQuantityControl: a } = t.useContext(ae),
-            { photosArrRef: l } = t.useContext(fe);
-          function c(e) {
-            const [t, n] = u(e.items);
+            { isUseQuantityControl: isUseQuantityControl } = t.useContext(DownloadDialogContext),
+            { photosArrRef: photosArrRef } = t.useContext(DownloadLifecycleContext);
+          function applyQuantityGuard(pageResult) {
+            const [stopAfterPage, limitedItems] = filterItemsByQuantity(pageResult.items);
             return {
-              ...e,
-              items: n,
-              ifHaveMore: e.ifHaveMore ? !t : e.ifHaveMore,
+              ...pageResult,
+              items: limitedItems,
+              ifHaveMore: pageResult.ifHaveMore ? !stopAfterPage : pageResult.ifHaveMore,
             };
           }
-          function u(t) {
-            if (0 === t.length) return [!1, t];
-            if (e === FetchingCountType.ALL || !a) return [!1, t];
-            if (e === FetchingCountType.BY_PHOTOS_COUNT && l.current.length + t.length >= n) {
-              const e = t.length - (l.current.length + t.length - n);
-              return [!0, (t = t.slice(0, e))];
+          function filterItemsByQuantity(mediaItems) {
+            if (0 === mediaItems.length) return [!1, mediaItems];
+            if (fetchingCountType === FetchingCountType.ALL || !isUseQuantityControl) return [!1, mediaItems];
+            if (fetchingCountType === FetchingCountType.BY_PHOTOS_COUNT && photosArrRef.current.length + mediaItems.length >= fetchingCountByPhotosCountValue) {
+              const remainingCount = mediaItems.length - (photosArrRef.current.length + mediaItems.length - fetchingCountByPhotosCountValue);
+              return [!0, (mediaItems = mediaItems.slice(0, remainingCount))];
             }
-            if (e === FetchingCountType.BY_DAYS_COUNT) {
-              const e = s()
-                  .subtract(r - 1, "day")
+            if (fetchingCountType === FetchingCountType.BY_DAYS_COUNT) {
+              const cutoffTimestamp = s()
+                  .subtract(fetchingCountByPhotosDaysValue - 1, "day")
                   .startOf("day")
                   .unix(),
-                n = t.length,
-                i = t.filter((t) => t.createdAt < e).length;
-              if (((t = t.filter((t) => t.createdAt >= e)), n === i))
-                return [!0, t];
+                originalItemCount = mediaItems.length,
+                itemsBeforeCutoffCount = mediaItems.filter((media) => media.createdAt < cutoffTimestamp).length;
+              if (((mediaItems = mediaItems.filter((media) => media.createdAt >= cutoffTimestamp)), originalItemCount === itemsBeforeCutoffCount))
+                return [!0, mediaItems];
             }
-            if (e === FetchingCountType.BY_DATE_RANGE) {
-              if (null === i && null === o) return [!1, t];
-              const e = t.length,
-                n = null !== i ? t.filter((e) => e.createdAt < i).length : 0;
+            if (fetchingCountType === FetchingCountType.BY_DATE_RANGE) {
+              if (null === fetchingDateRangeFrom && null === fetchingDateRangeTo) return [!1, mediaItems];
+              const originalItemCount = mediaItems.length,
+                itemsBeforeRangeStart = null !== fetchingDateRangeFrom ? mediaItems.filter((media) => media.createdAt < fetchingDateRangeFrom).length : 0;
               if (
-                ((t = t.filter(
-                  (e) =>
+                ((mediaItems = mediaItems.filter(
+                  (media) =>
                     !(
-                      (null !== o && e.createdAt > o) ||
-                      (null !== i && e.createdAt < i)
+                      (null !== fetchingDateRangeTo && media.createdAt > fetchingDateRangeTo) ||
+                      (null !== fetchingDateRangeFrom && media.createdAt < fetchingDateRangeFrom)
                     ),
                 )),
-                e > 0 && n === e)
+                originalItemCount > 0 && itemsBeforeRangeStart === originalItemCount)
               )
-                return [!0, t];
+                return [!0, mediaItems];
             }
-            return [!1, t];
+            return [!1, mediaItems];
           }
-          return { quantityGuard: c };
+          return { quantityGuard: applyQuantityGuard };
         }
         async function Er(e, t) {
           if (e.type === t) return e;
@@ -7256,59 +7256,59 @@
         const kr = e.throttle(Nr, 1e3);
         function createBulkMediaDownloader() {
           const {
-              downloadCountRef: e,
-              setPhotoStatus: n,
-              resumeDownloadPayload: r,
-              increaseProcessedCount: i,
-            } = t.useContext(fe),
+              downloadCountRef: downloadCountRef,
+              setPhotoStatus: setPhotoStatus,
+              resumeDownloadPayload: resumeDownloadPayloadRef,
+              increaseProcessedCount: increaseProcessedCount,
+            } = t.useContext(DownloadLifecycleContext),
             {
-              isGenFolder: o,
-              formatType: a,
-              isSplitFolder: s,
-              filenameFormats: l,
-              isSkipDownloadedFile: c,
-              downloadType: u,
-              isDownloadVideoThumbnail: d,
-              isMergingVideo: f,
-              getFeatureLimitProcessTimeValue: h,
+              isGenFolder: isGenFolder,
+              formatType: formatType,
+              isSplitFolder: isSplitFolder,
+              filenameFormats: filenameFormats,
+              isSkipDownloadedFile: isSkipDownloadedFile,
+              downloadType: downloadType,
+              isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+              isMergingVideo: isMergingVideo,
+              getFeatureLimitProcessTimeValue: getFeatureLimitProcessTimeValue,
             } = t.useContext(DownloadSettingsContext),
-            { isFileIdDownloaded: g, appendDownloadedFile: p } =
-              t.useContext(ye),
-            { folderName: m } = t.useContext(ae);
-          async function v(t) {
-            if (c && g(t.id)) return (i(), n(t.id, "skip"));
-            if (u === DownloadType.IMAGES_ONLY && t.isVideo) return (i(), n(t.id, "skip"));
-            if (u === DownloadType.AUDIO_ONLY) {
-              if (!t.isVideo) return (i(), n(t.id, "skip"));
-              if (!t.audioUrl && !t.hightestSource?.audio)
-                return (i(), n(t.id, "skip"));
+            { isFileIdDownloaded: isFileIdDownloaded, appendDownloadedFile: appendDownloadedFile } =
+              t.useContext(DownloadHistoryContext),
+            { folderName: folderName } = t.useContext(DownloadDialogContext);
+          async function downloadMedia(media) {
+            if (isSkipDownloadedFile && isFileIdDownloaded(media.id)) return (increaseProcessedCount(), setPhotoStatus(media.id, "skip"));
+            if (downloadType === DownloadType.IMAGES_ONLY && media.isVideo) return (increaseProcessedCount(), setPhotoStatus(media.id, "skip"));
+            if (downloadType === DownloadType.AUDIO_ONLY) {
+              if (!media.isVideo) return (increaseProcessedCount(), setPhotoStatus(media.id, "skip"));
+              if (!media.audioUrl && !media.hightestSource?.audio)
+                return (increaseProcessedCount(), setPhotoStatus(media.id, "skip"));
             }
-            e.current++;
-            let v = r.current?.lastIndex ?? 0;
+            downloadCountRef.current++;
+            let previousResumeIndex = resumeDownloadPayloadRef.current?.lastIndex ?? 0;
             try {
               await generateAndSaveMedia({
-                filenameFormats: l,
-                index: v + e.current,
-                photo: t,
-                isSplitFolder: s,
-                formatType: a,
-                isGenFolder: o,
-                folderName: m,
-                isDownloadVideoThumbnail: d,
-                isMergingVideo: f,
-                isAudioOnly: u === DownloadType.AUDIO_ONLY,
-                getFeatureLimitProcessTimeValue: h,
+                filenameFormats: filenameFormats,
+                index: previousResumeIndex + downloadCountRef.current,
+                photo: media,
+                isSplitFolder: isSplitFolder,
+                formatType: formatType,
+                isGenFolder: isGenFolder,
+                folderName: folderName,
+                isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+                isMergingVideo: isMergingVideo,
+                isAudioOnly: downloadType === DownloadType.AUDIO_ONLY,
+                getFeatureLimitProcessTimeValue: getFeatureLimitProcessTimeValue,
                 isDirect: !1,
               });
-            } catch (y) {
-              throw y;
+            } catch (downloadError) {
+              throw downloadError;
             }
-            (i(),
-              n(t.id, "done"),
-              p(t.id),
-              await ce(Math.ceil(200 * Math.random() + 50) / 1e3));
+            (increaseProcessedCount(),
+              setPhotoStatus(media.id, "done"),
+              appendDownloadedFile(media.id),
+              await waitForSeconds(Math.ceil(200 * Math.random() + 50) / 1e3));
           }
-          return { download: v };
+          return { download: downloadMedia };
         }
         async function generateAndSaveMedia(options) {
           const {
@@ -7579,156 +7579,156 @@
             (Dr = 0));
         }
         function createRequestDelayController() {
-          const { requestDelay: e, isFullSpeed: n } = t.useContext(DownloadSettingsContext),
-            { setRequestDelayMsRef: r } = t.useContext(fe);
-          async function i() {
-            if (0 === e) return;
-            if (n) return;
-            const t = 1e3 * e;
-            (e > 1 && r(t),
-              await new Promise((e) =>
+          const { requestDelay: requestDelay, isFullSpeed: isFullSpeed } = t.useContext(DownloadSettingsContext),
+            { setRequestDelayMsRef: setRequestDelayMSRef } = t.useContext(DownloadLifecycleContext);
+          async function waitForConfiguredRequestDelay() {
+            if (0 === requestDelay) return;
+            if (isFullSpeed) return;
+            const delayMs = 1e3 * requestDelay;
+            (requestDelay > 1 && setRequestDelayMSRef(delayMs),
+              await new Promise((resolveDelay) =>
                 setTimeout(() => {
-                  (r(0), e());
-                }, t),
+                  (setRequestDelayMSRef(0), resolveDelay());
+                }, delayMs),
               ));
           }
-          return { requestDelay: i };
+          return { requestDelay: waitForConfiguredRequestDelay };
         }
         function createCollectionDownloadPipeline() {
           const {
-              fetchQueryRef: e,
-              isUseQuantityControl: n,
-              view: r,
-            } = t.useContext(ae),
+              fetchQueryRef: fetchQueryRef,
+              isUseQuantityControl: isUseQuantityControl,
+              view: view,
+            } = t.useContext(DownloadDialogContext),
             {
-              isStopManually: o,
-              photosArrRef: a,
-              setIsFetchingNextPageRef: s,
-              appendPhotos: l,
-              totalMediaFound: c,
-              setScanComplete: u,
+              isStopManually: isStopManuallyRef,
+              photosArrRef: photosArrRef,
+              setIsFetchingNextPageRef: setIsFetchingNextPageRef,
+              appendPhotos: appendPhotos,
+              totalMediaFound: totalMediaFoundRef,
+              setScanComplete: setScanComplete,
               setPhotoStatus: setStatus,
               increaseProcessedCount: processed,
-            } = t.useContext(fe),
-            { isSkipDownloadedFile: d, concurrentDownloads: f } =
+            } = t.useContext(DownloadLifecycleContext),
+            { isSkipDownloadedFile: isSkipDownloadedFile, concurrentDownloads: concurrentDownloads } =
               t.useContext(DownloadSettingsContext),
-            { isFileIdDownloaded: h, appendDownloadedFile: g } =
-              t.useContext(ye),
-            { AvoidAccountRestrict: p } = createAccountRequestThrottle(),
-            { requestDelay: m } = createRequestDelayController(),
-            { download: v } = createBulkMediaDownloader(),
-            { quantityGuard: y } = createMediaQuantityGuard(),
-            { removeResumeCursor: w, updateResumeCursor: x } = t.useContext(_r),
+            { isFileIdDownloaded: isFileIdDownloaded, appendDownloadedFile: appendDownloadedFile } =
+              t.useContext(DownloadHistoryContext),
+            { AvoidAccountRestrict: waitBeforeAccountRequest } = createAccountRequestThrottle(),
+            { requestDelay: waitForConfiguredRequestDelay } = createRequestDelayController(),
+            { download: downloadMedia } = createBulkMediaDownloader(),
+            { quantityGuard: applyQuantityGuard } = createMediaQuantityGuard(),
+            { removeResumeCursor: removeResumeCursor, updateResumeCursor: updateResumeCursor } = t.useContext(ResumeCursorContext),
             skipped = t.useRef([]),
             paused = t.useRef(null);
-          async function b(t, r) {
-            if (o.current) return;
+          async function startFetchAndDownload(nextParams, resumeCursor) {
+            if (isStopManuallyRef.current) return;
             if (
-              typeof r === "string" &&
-              ((r.startsWith("esuit-profile-reels:") &&
-                !readProfileReelsResume(r)) ||
-                (r.startsWith("esuit-profile-both:") &&
-                  !readProfileBothResume(r)))
+              typeof resumeCursor === "string" &&
+              ((resumeCursor.startsWith("esuit-profile-reels:") &&
+                !readProfileReelsResume(resumeCursor)) ||
+                (resumeCursor.startsWith("esuit-profile-both:") &&
+                  !readProfileBothResume(resumeCursor)))
             ) {
               console.warn(
                 "Discarding invalid profile resume cursor and restarting from the beginning.",
               );
-              await w();
-              r = null;
+              await removeResumeCursor();
+              resumeCursor = null;
             }
-            if (!e.current) return;
-            await s(!0);
-            let i,
+            if (!fetchQueryRef.current) return;
+            await setIsFetchingNextPageRef(!0);
+            let pageResult,
               attempt = 0;
             for (;;)
               try {
-                i = await e.current({
-                  nextParams: t,
-                  resumeCursor: r,
-                  configs: { isSkipDownloadedFile: d },
-                  methods: { isFileIdDownloaded: h, appendDownloadedFile: g },
+                pageResult = await fetchQueryRef.current({
+                  nextParams: nextParams,
+                  resumeCursor: resumeCursor,
+                  configs: { isSkipDownloadedFile: isSkipDownloadedFile },
+                  methods: { isFileIdDownloaded: isFileIdDownloaded, appendDownloadedFile: appendDownloadedFile },
                 });
                 break;
-              } catch (e) {
+              } catch (error) {
                 attempt++;
-                const t = window.location.pathname.includes("/saved/");
-                t ||
+                const isSavedCollection = window.location.pathname.includes("/saved/");
+                isSavedCollection ||
                   __esuitLogRequestFailure(
                     window.location.href,
                     "collection_enumeration",
                     null,
-                    e,
+                    error,
                   );
                 if (
-                  isGraphQLSchemaError(e) ||
-                  isHttp429Error(e) ||
-                  isAuthenticationRestriction(e) ||
+                  isGraphQLSchemaError(error) ||
+                  isHttp429Error(error) ||
+                  isAuthenticationRestriction(error) ||
                   attempt >= 3
                 ) {
-                  await s(!1);
-                  if (isHttp429Error(e) || isAuthenticationRestriction(e)) {
-                    paused.current = createPausedDownload(e, {
+                  await setIsFetchingNextPageRef(!1);
+                  if (isHttp429Error(error) || isAuthenticationRestriction(error)) {
+                    paused.current = createPausedDownload(error, {
                       kind: "enumeration",
-                      nextParams: t,
-                      resumeCursor: r,
+                      nextParams: isSavedCollection,
+                      resumeCursor: resumeCursor,
                     });
                     return;
                   }
-                  throw e;
+                  throw error;
                 }
-                await new Promise((e) => setTimeout(e, 500 * attempt));
+                await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * attempt));
               }
             if (
-              (n && (i = y(i)),
-              await s(!1),
-              i.needSavedCursor && x(i.needSavedCursor),
+              (isUseQuantityControl && (pageResult = applyQuantityGuard(pageResult)),
+              await setIsFetchingNextPageRef(!1),
+              pageResult.needSavedCursor && updateResumeCursor(pageResult.needSavedCursor),
               !0)
             ) {
-              const batchResult = await _(i.items);
+              const batchResult = await processMediaBatch(pageResult.items);
               if (batchResult?.paused) {
                 paused.current = createPausedDownload(batchResult.error, {
                   kind: "media",
                   items: batchResult.pendingItems,
-                  nextParams: i.nextParams,
-                  ifHaveMore: i.ifHaveMore,
-                  needSavedCursor: i.needSavedCursor,
-                  skipWaiting: i.skipWaiting,
+                  nextParams: pageResult.nextParams,
+                  ifHaveMore: pageResult.ifHaveMore,
+                  needSavedCursor: pageResult.needSavedCursor,
+                  skipWaiting: pageResult.skipWaiting,
                 });
                 return;
               }
             }
-            if (i.pauseError) {
-              paused.current = createPausedDownload(i.pauseError, {
+            if (pageResult.pauseError) {
+              paused.current = createPausedDownload(pageResult.pauseError, {
                 kind: "enumeration",
-                nextParams: i.nextParams,
-                resumeCursor: r,
+                nextParams: pageResult.nextParams,
+                resumeCursor: resumeCursor,
               });
               return;
             }
-            if (i.ifHaveMore) {
-              if ((i.skipWaiting || (await p(), await m()), o.current)) return;
-              await b(i.nextParams);
-            } else (u(!0), await ce(2), w());
+            if (pageResult.ifHaveMore) {
+              if ((pageResult.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current)) return;
+              await startFetchAndDownload(pageResult.nextParams);
+            } else (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
           }
-          async function runOne(post) {
+          async function downloadMediaWithRetries(media) {
             let attempt = 0;
             for (;;)
               try {
-                await v(post);
+                await downloadMedia(media);
                 return;
               } catch (error) {
                 if (isHttp429Error(error) || isAuthenticationRestriction(error))
                   throw error;
                 attempt++;
-                if (attempt < 3 && !o.current) {
-                  await new Promise((e) => setTimeout(e, 500 * attempt));
+                if (attempt < 3 && !isStopManuallyRef.current) {
+                  await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * attempt));
                   continue;
                 }
                 const record = {
                   account: __esuitAccount(),
-                  postId: post.id ?? null,
-                  postUrl: post.code
-                    ? `https://www.instagram.com/${post.isVideo ? "reel" : "p"}/${encodeURIComponent(post.code)}/`
+                  postId: media.id ?? null,
+                  postUrl: media.code
+                    ? `https://www.instagram.com/${media.isVideo ? "reel" : "p"}/${encodeURIComponent(media.code)}/`
                     : window.location.origin + window.location.pathname,
                   errorMessage: __esuitSafeErrorMessage(error),
                   attempts: attempt,
@@ -7737,58 +7737,58 @@
                   errorCategory: __esuitErrorCategory(error),
                 };
                 (skipped.current.push(record),
-                  setStatus(post.id, "error"),
+                  setStatus(media.id, "error"),
                   processed());
                 return;
               }
           }
-          async function _(e, allowExisting) {
-            if (!Array.isArray(e))
+          async function processMediaBatch(mediaItems, allowExisting) {
+            if (!Array.isArray(mediaItems))
               throw new TypeError(
                 "Collection enumeration returned an invalid media list.",
               );
-            const current = Array.isArray(a.current) ? a.current : [],
-              validCurrent = current.filter((t) => {
-                if (isUsableMediaRecord(t)) return !0;
+            const current = Array.isArray(photosArrRef.current) ? photosArrRef.current : [],
+              validCurrent = current.filter((media) => {
+                if (isUsableMediaRecord(media)) return !0;
                 console.warn(
                   "Removing malformed media record from the active download list.",
                 );
                 return !1;
               });
             if (
-              !Array.isArray(a.current) ||
+              !Array.isArray(photosArrRef.current) ||
               validCurrent.length !== current.length
             )
-              a.current = validCurrent;
-            e = e
-              .filter((t) => {
-                if (isUsableMediaRecord(t)) return !0;
+              photosArrRef.current = validCurrent;
+            mediaItems = mediaItems
+              .filter((media) => {
+                if (isUsableMediaRecord(media)) return !0;
                 console.warn(
                   "Skipping malformed media record from collection enumeration.",
                 );
                 return !1;
               })
               .filter(
-                (e) => allowExisting || !a.current.find((t) => t.id === e.id),
+                (media) => allowExisting || !photosArrRef.current.find((existingMedia) => existingMedia.id === media.id),
               );
-            allowExisting || ((c.current += e.length), l(e));
-            const t = [];
+            allowExisting || ((totalMediaFoundRef.current += mediaItems.length), appendPhotos(mediaItems));
+            const activeDownloads = [];
             try {
-              for (const n of e) {
-                if (o.current) break;
-                const e = runOne(n).then(() => {
-                  t.splice(t.indexOf(e), 1);
+              for (const media of mediaItems) {
+                if (isStopManuallyRef.current) break;
+                const downloadPromise = downloadMediaWithRetries(media).then(() => {
+                  activeDownloads.splice(activeDownloads.indexOf(downloadPromise), 1);
                 });
-                (t.push(e), t.length >= f && (await Promise.race(t)));
+                (activeDownloads.push(downloadPromise), activeDownloads.length >= concurrentDownloads && (await Promise.race(activeDownloads)));
               }
-              await Promise.all(t);
+              await Promise.all(activeDownloads);
             } catch (error) {
-              await Promise.allSettled(t);
+              await Promise.allSettled(activeDownloads);
               if (isHttp429Error(error) || isAuthenticationRestriction(error))
                 return {
                   paused: !0,
                   error,
-                  pendingItems: e.filter((item) => "waiting" === item.status),
+                  pendingItems: mediaItems.filter((item) => "waiting" === item.status),
                 };
               throw error;
             }
@@ -7799,8 +7799,8 @@
             if (state.resumeAt && Date.now() < state.resumeAt) return !1;
             paused.current = null;
             if ("enumeration" === state.kind)
-              return b(state.nextParams, state.resumeCursor);
-            const result = await _(state.items, !0);
+              return startFetchAndDownload(state.nextParams, state.resumeCursor);
+            const result = await processMediaBatch(state.items, !0);
             if (result?.paused) {
               paused.current = createPausedDownload(result.error, {
                 ...state,
@@ -7809,11 +7809,11 @@
               return;
             }
             if (state.ifHaveMore) {
-              if ((state.skipWaiting || (await p(), await m()), o.current))
+              if ((state.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current))
                 return;
-              return b(state.nextParams);
+              return startFetchAndDownload(state.nextParams);
             }
-            (u(!0), await ce(2), w());
+            (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
           }
           function getPauseState() {
             return paused.current;
@@ -7825,7 +7825,7 @@
             return skipped.current.slice();
           }
           return {
-            startFetchAndDownload: b,
+            startFetchAndDownload: startFetchAndDownload,
             resumePaused,
             getPauseState,
             resetSkipped,
@@ -7834,7 +7834,7 @@
         }
         function Lr() {
           const { clearDownloadedFilesIdCache: e, downloadedFilesId: i } =
-              t.useContext(ye),
+              t.useContext(DownloadHistoryContext),
             { messageApi: o } = t.useContext(L),
             [loading, setLoading] = t.useState(!1);
           function s() {
@@ -8128,25 +8128,25 @@
         }
         qr.exports;
         const Wr = Vr(Gr());
-        function Yr(e) {
-          const { resumeCursor: i } = t.useContext(_r),
-            { resumeDownloadPayload: o } = t.useContext(fe),
-            { checkIfCanUseWithModal: a } = t.useContext(DownloadSettingsContext),
-            { requestDirPicker: l, isDirPickerExisted: c } = vr();
-          function u() {
-            a(SettingsFeatureKey.RESUME_DOWNLOADING, null, "photo").then((t) => {
-              t &&
-                (c()
-                  ? ((o.current = i),
-                    o.current && e.onClick(o.current.lastCursor))
-                  : l().then((t) => {
-                      t &&
-                        ((o.current = i),
-                        o.current && e.onClick(o.current.lastCursor));
+        function ResumeDownloadControl(props) {
+          const { resumeCursor: resumeCursor } = t.useContext(ResumeCursorContext),
+            { resumeDownloadPayload: resumeDownloadPayloadRef } = t.useContext(DownloadLifecycleContext),
+            { checkIfCanUseWithModal: checkIfCanUseWithModal } = t.useContext(DownloadSettingsContext),
+            { requestDirPicker: requestDirPicker, isDirPickerExisted: isDirPickerExisted } = vr();
+          function handleResumeDownload() {
+            checkIfCanUseWithModal(SettingsFeatureKey.RESUME_DOWNLOADING, null, "photo").then((canResume) => {
+              canResume &&
+                (isDirPickerExisted()
+                  ? ((resumeDownloadPayloadRef.current = resumeCursor),
+                    resumeDownloadPayloadRef.current && props.onClick(resumeDownloadPayloadRef.current.lastCursor))
+                  : requestDirPicker().then((hasSelectedDirectory) => {
+                      hasSelectedDirectory &&
+                        ((resumeDownloadPayloadRef.current = resumeCursor),
+                        resumeDownloadPayloadRef.current && props.onClick(resumeDownloadPayloadRef.current.lastCursor));
                     }));
             });
           }
-          if (i)
+          if (resumeCursor)
             return r.jsx(n.Popover, {
               title: "Resume downloading",
               content: r.jsxs(n.Space, {
@@ -8155,41 +8155,41 @@
                 style: { whiteSpace: "nowrap", fontSize: 14 },
                 children: [
                   r.jsxs("div", {
-                    children: ["From: ", s.unix(i.lastUpdateAt).fromNow()],
+                    children: ["From: ", s.unix(resumeCursor.lastUpdateAt).fromNow()],
                   }),
                   r.jsxs("div", {
                     children: [
                       "Date:",
                       " ",
-                      s.unix(i.lastUpdateAt).format("MM/DD/YYYY hh:mm:ss"),
+                      s.unix(resumeCursor.lastUpdateAt).format("MM/DD/YYYY hh:mm:ss"),
                     ],
                   }),
-                  r.jsxs("div", { children: ["Index: ", i.lastIndex] }),
+                  r.jsxs("div", { children: ["Index: ", resumeCursor.lastIndex] }),
                 ],
               }),
               children: r.jsx(n.Button, {
                 type: "primary",
                 ghost: !0,
-                onClick: u,
+                onClick: handleResumeDownload,
                 children: "Resume downloading?",
               }),
             });
         }
         function BulkDownloadDialog() {
-          const { saveMemoSettings: e, isSkipDownloadedFile: i } =
+          const { saveMemoSettings: saveMemoSettings, isSkipDownloadedFile: isSkipDownloadedFile } =
               t.useContext(DownloadSettingsContext),
-            { setOpen: o, view: a } = t.useContext(ae),
+            { setOpen: setOpen, view: view } = t.useContext(DownloadDialogContext),
             {
-              step: s,
-              isStopManually: l,
-              setStep: c,
-              downloadCountRef: u,
+              step: step,
+              isStopManually: isStopManuallyRef,
+              setStep: setStep,
+              downloadCountRef: downloadCountRef,
               photosArrRef: photosArrRef,
-              resetStatus: d,
-            } = t.useContext(fe),
-            { modalApi: f, messageApi: messageApi } = t.useContext(L),
+              resetStatus: resetStatus,
+            } = t.useContext(DownloadLifecycleContext),
+            { modalApi: modalApi, messageApi: messageApi } = t.useContext(L),
             {
-              startFetchAndDownload: h,
+              startFetchAndDownload: startFetchAndDownload,
               resumePaused: resumePaused,
               getPauseState: getPauseState,
               resetSkipped: resetSkipped,
@@ -8198,7 +8198,7 @@
             [pauseState, setPauseState] = t.useState(null);
           function showSkipped(items) {
             if (!items.length) return;
-            f.warning({
+            modalApi.warning({
               title: `${items.length} post${items.length === 1 ? "" : "s"} skipped`,
               content: r.jsxs("div", {
                 children: [
@@ -8207,13 +8207,13 @@
                       "These items failed after 3 attempts and were skipped:",
                   }),
                   r.jsxs("ul", {
-                    children: items.map((e) =>
+                    children: items.map((skippedItem) =>
                       r.jsx(
                         "li",
                         {
-                          children: `${e.postUrl} ? ${e.errorMessage} (${e.errorCategory}; ${e.attempts} attempts)`,
+                          children: `${skippedItem.postUrl} ? ${skippedItem.errorMessage} (${skippedItem.errorCategory}; ${skippedItem.attempts} attempts)`,
                         },
-                        e.postId,
+                        skippedItem.postId,
                       ),
                     ),
                   }),
@@ -8223,9 +8223,9 @@
           }
           function showSummary() {
             const items = photosArrRef.current || [],
-              downloaded = items.filter((e) => "done" === e.status).length,
-              skipped = items.filter((e) => "skip" === e.status).length,
-              failed = items.filter((e) => "error" === e.status).length;
+              downloaded = items.filter((media) => "done" === media.status).length,
+              skipped = items.filter((media) => "skip" === media.status).length,
+              failed = items.filter((media) => "error" === media.status).length;
             messageApi.info(
               `Discovered: ${items.length}; Downloaded: ${downloaded}; Skipped: ${skipped}; Failed: ${failed}`,
             );
@@ -8234,30 +8234,30 @@
             promise
               .then(() => {
                 const paused = getPauseState();
-                (setPauseState(paused), c(H.DONE));
+                (setPauseState(paused), setStep(BulkDownloadStep.DONE));
                 if (paused) return;
                 (showSkipped(getSkipped()), showSummary());
               })
               .catch((error) => {
                 (console.error(error),
-                  (l.current = !1),
-                  c(H.DONE),
-                  Oe(f, error));
+                  (isStopManuallyRef.current = !1),
+                  setStep(BulkDownloadStep.DONE),
+                  Oe(modalApi, error));
               });
           }
-          function g(value) {
+          function startDownload(resumeCursor) {
             (resetSkipped(),
               setPauseState(null),
-              e(),
-              (l.current = !1),
-              a === $.DOWNLOAD_ALBUM &&
+              saveMemoSettings(),
+              (isStopManuallyRef.current = !1),
+              view === DownloadDialogView.DOWNLOAD_ALBUM &&
                 pe().send("consumeFeaturesTreeTryByMemoUIConfigs", {
-                  isSkipDownloadedFile: i,
+                  isSkipDownloadedFile: isSkipDownloadedFile,
                 }),
-              c(H.DOWNLOADING),
-              finishRun(h(null, value)));
+              setStep(BulkDownloadStep.DOWNLOADING),
+              finishRun(startFetchAndDownload(null, resumeCursor)));
           }
-          function resume() {
+          function resumeDownload() {
             const paused = getPauseState();
             if (!paused) return;
             if (paused.resumeAt && Date.now() < paused.resumeAt) {
@@ -8267,61 +8267,61 @@
               return;
             }
             (setPauseState(null),
-              (l.current = !1),
-              c(H.DOWNLOADING),
+              (isStopManuallyRef.current = !1),
+              setStep(BulkDownloadStep.DOWNLOADING),
               finishRun(resumePaused()));
           }
           return (
             t.useEffect(() => {
-              s === H.DONE &&
+              step === BulkDownloadStep.DONE &&
                 setTimeout(() => {
                   _();
                 }, 1e3);
-            }, [s]),
+            }, [step]),
             r.jsxs(Ur, {
               title: "",
               footer: r.jsxs(n.Space, {
                 size: 12,
                 children: [
-                  s === H.OPTIONS &&
+                  step === BulkDownloadStep.OPTIONS &&
                     r.jsxs(r.Fragment, {
                       children: [
                         r.jsx(n.Button, {
                           type: "text",
-                          onClick: () => o(!1),
+                          onClick: () => setOpen(!1),
                           children: "Close",
                         }),
-                        r.jsx(br, { onClick: () => g() }),
-                        r.jsx(Yr, { onClick: g }),
+                        r.jsx(br, { onClick: () => startDownload() }),
+                        r.jsx(ResumeDownloadControl, { onClick: startDownload }),
                       ],
                     }),
-                  s === H.DOWNLOADING &&
+                  step === BulkDownloadStep.DOWNLOADING &&
                     r.jsx(r.Fragment, {
                       children: r.jsx(n.Button, {
                         type: "primary",
                         danger: !0,
                         onClick: () => {
-                          ((l.current = !0), c(H.DONE));
+                          ((isStopManuallyRef.current = !0), setStep(BulkDownloadStep.DONE));
                         },
                         children: "Stop",
                       }),
                     }),
-                  s === H.DONE &&
+                  step === BulkDownloadStep.DONE &&
                     (pauseState
                       ? r.jsx(n.Button, {
                           type: "primary",
-                          onClick: resume,
+                          onClick: resumeDownload,
                           children: "Resume",
                         })
                       : r.jsxs(r.Fragment, {
                           children: [
                             r.jsx(n.Button, {
                               type: "text",
-                              onClick: () => o(!1),
+                              onClick: () => setOpen(!1),
                               children: "Close",
                             }),
                             r.jsx(n.Button, {
-                              onClick: () => d(),
+                              onClick: () => resetStatus(),
                               children: "ReDownload",
                             }),
                           ],
@@ -8329,9 +8329,9 @@
                 ],
               }),
               children: [
-                s === H.OPTIONS && r.jsx(DownloadSettingsPanel, {}),
-                s === H.DOWNLOADING && r.jsx(fr, {}),
-                s === H.DONE &&
+                step === BulkDownloadStep.OPTIONS && r.jsx(DownloadSettingsPanel, {}),
+                step === BulkDownloadStep.DOWNLOADING && r.jsx(BulkDownloadProgress, {}),
+                step === BulkDownloadStep.DONE &&
                   r.jsx(r.Fragment, {
                     children: pauseState
                       ? r.jsxs("div", {
@@ -8349,9 +8349,9 @@
                               }),
                           ],
                         })
-                      : 0 === u.current
-                        ? r.jsx(ur, {})
-                        : r.jsx(fr, {
+                      : 0 === downloadCountRef.current
+                        ? r.jsx(DownloadEmptyState, {})
+                        : r.jsx(BulkDownloadProgress, {
                             children: r.jsx("div", {
                               style: {
                                 position: "absolute",
@@ -8362,7 +8362,7 @@
                                 padding: 16,
                                 backgroundColor: "rgba(0,0,0,.4)",
                               },
-                              children: r.jsx(cr, {}),
+                              children: r.jsx(DownloadSuccessSummary, {}),
                             }),
                           }),
                   }),
@@ -8373,7 +8373,7 @@
         function DownloadOptionsDialog() {
           const { saveMemoSettings: e } = t.useContext(DownloadSettingsContext),
             { messageApi: i } = t.useContext(L),
-            { setOpen: o } = t.useContext(ae);
+            { setOpen: o } = t.useContext(DownloadDialogContext);
           function a() {
             (e(), i.success("Saved successfully."));
           }
@@ -8397,83 +8397,83 @@
             children: r.jsx(DownloadSettingsPanel, {}),
           });
         }
-        function Qr() {
-          const { messageApi: e } = t.useContext(L),
-            { fetchQueryRef: i } = t.useContext(ae),
+        function SelectMediaDownloadDialog() {
+          const { messageApi: messageApi } = t.useContext(L),
+            { fetchQueryRef: fetchQueryRef } = t.useContext(DownloadDialogContext),
             {
-              filenameFormats: o,
-              formatType: s,
-              isGenFolder: l,
-              isSplitFolder: c,
-              isDownloadVideoThumbnail: u,
-              isMergingVideo: d,
+              filenameFormats: filenameFormats,
+              formatType: formatType,
+              isGenFolder: isGenFolder,
+              isSplitFolder: isSplitFolder,
+              isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+              isMergingVideo: isMergingVideo,
             } = t.useContext(DownloadSettingsContext),
-            { requestDirPicker: f } = vr(),
-            [h, g] = t.useState(!0),
-            [p, m] = t.useState([]),
-            [v, y] = t.useState([]),
-            w = t.useRef([]),
-            [x, b] = t.useState(0),
-            _ = t.useMemo(() => v.length > 0 && v.length < p.length, [v, p]),
-            C = t.useMemo(() => v.length === p.length, [v, p]);
-          async function S() {
-            f().then(async (t) => {
-              if (t) {
+            { requestDirPicker: requestDirPicker } = vr(),
+            [isLoading, setIsLoading] = t.useState(!0),
+            [mediaItems, setMediaItems] = t.useState([]),
+            [selectedMediaIds, setSelectedMediaIds] = t.useState([]),
+            downloadedMediaIdsRef = t.useRef([]),
+            [selectionRevision, setSelectionRevision] = t.useState(0),
+            isPartialSelection = t.useMemo(() => selectedMediaIds.length > 0 && selectedMediaIds.length < mediaItems.length, [selectedMediaIds, mediaItems]),
+            isAllSelected = t.useMemo(() => selectedMediaIds.length === mediaItems.length, [selectedMediaIds, mediaItems]);
+          async function downloadSelectedMedia() {
+            requestDirPicker().then(async (selectedDirectory) => {
+              if (selectedDirectory) {
                 resetDuplicateFilenameCounts();
-                const t = p.filter((e) => v.includes(e.id));
-                for (let e = 0; e < t.length; e++) {
-                  const n = t[e];
+                const mediaItemsToDownload = mediaItems.filter((media) => selectedMediaIds.includes(media.id));
+                for (let mediaIndex = 0; mediaIndex < mediaItemsToDownload.length; mediaIndex++) {
+                  const media = mediaItemsToDownload[mediaIndex];
                   (await generateAndSaveMedia({
-                    index: e + 1,
-                    photo: n,
-                    filenameFormats: o,
-                    formatType: s,
-                    isGenFolder: l,
-                    isSplitFolder: c,
+                    index: mediaIndex + 1,
+                    photo: media,
+                    filenameFormats: filenameFormats,
+                    formatType: formatType,
+                    isGenFolder: isGenFolder,
+                    isSplitFolder: isSplitFolder,
                     folderName: void 0,
                     isDirect: !1,
-                    isDownloadVideoThumbnail: u,
-                    isMergingVideo: d,
+                    isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+                    isMergingVideo: isMergingVideo,
                   }),
-                    (w.current = [...w.current, n.id]),
-                    b(Math.random()));
+                    (downloadedMediaIdsRef.current = [...downloadedMediaIdsRef.current, media.id]),
+                    setSelectionRevision(Math.random()));
                 }
-                e.success("Download Successful");
+                messageApi.success("Download Successful");
               }
             });
           }
-          function T(e, t) {
-            if (t) v.push(e);
+          function toggleMediaSelection(mediaId, isSelected) {
+            if (isSelected) selectedMediaIds.push(mediaId);
             else {
-              const t = v.indexOf(e);
-              v.splice(t, 1);
+              const selectedIndex = selectedMediaIds.indexOf(mediaId);
+              selectedMediaIds.splice(selectedIndex, 1);
             }
-            y([...v]);
+            setSelectedMediaIds([...selectedMediaIds]);
           }
-          function E(e) {
-            y(e.target.checked ? p.map((e) => e.id) : []);
+          function toggleAllMediaSelection(event) {
+            setSelectedMediaIds(event.target.checked ? mediaItems.map((media) => media.id) : []);
           }
           return (
             t.useEffect(() => {
-              h || y(p.map((e) => e.id));
-            }, [h]),
+              isLoading || setSelectedMediaIds(mediaItems.map((media) => media.id));
+            }, [isLoading]),
             t.useEffect(() => {
               (async () => {
-                if ((g(!0), i.current)) {
-                  const { items: e } = await i.current({ nextParams: null });
-                  (m(e), g(!1));
+                if ((setIsLoading(!0), fetchQueryRef.current)) {
+                  const { items: queryResult } = await fetchQueryRef.current({ nextParams: null });
+                  (setMediaItems(queryResult), setIsLoading(!1));
                 }
               })();
-            }, [i.current]),
+            }, [fetchQueryRef.current]),
             r.jsx(Ur, {
               title: "Select to Download",
               footer: r.jsx(n.Button, {
-                disabled: 0 === v.length,
+                disabled: 0 === selectedMediaIds.length,
                 type: "primary",
-                onClick: () => S(),
+                onClick: () => downloadSelectedMedia(),
                 children: "Select a Folder to Download",
               }),
-              children: h
+              children: isLoading
                 ? r.jsx("div", {
                     style: {
                       paddingTop: 120,
@@ -8494,13 +8494,13 @@
                       r.jsx(n.Col, {
                         span: 24,
                         children: r.jsx(n.Checkbox, {
-                          indeterminate: _,
-                          checked: C,
-                          onChange: E,
+                          indeterminate: isPartialSelection,
+                          checked: isAllSelected,
+                          onChange: toggleAllMediaSelection,
                           children: "Select All",
                         }),
                       }),
-                      p.map((e) =>
+                      mediaItems.map((media) =>
                         r.jsx(
                           n.Col,
                           {
@@ -8520,7 +8520,7 @@
                                     top: 0,
                                     bottom: 0,
                                     right: 0,
-                                    backgroundImage: `url(${e.thumbnail})`,
+                                    backgroundImage: `url(${media.thumbnail})`,
                                     backgroundPosition: "center",
                                     backgroundSize: "contain",
                                     backgroundRepeat: "no-repeat",
@@ -8537,11 +8537,11 @@
                                     zIndex: 2,
                                   },
                                   children: r.jsx(n.Checkbox, {
-                                    checked: v.includes(e.id),
-                                    onChange: (t) => T(e.id, t.target.checked),
+                                    checked: selectedMediaIds.includes(media.id),
+                                    onChange: (event) => toggleMediaSelection(media.id, event.target.checked),
                                   }),
                                 }),
-                                w.current.includes(e.id) &&
+                                downloadedMediaIdsRef.current.includes(media.id) &&
                                   r.jsx("div", {
                                     style: {
                                       position: "absolute",
@@ -8562,7 +8562,7 @@
                               ],
                             }),
                           },
-                          e.id,
+                          media.id,
                         ),
                       ),
                     ],
@@ -8570,74 +8570,74 @@
             })
           );
         }
-        function Jr() {
-          const { open: e, setOpen: i, view: o } = t.useContext(ae),
-            { resetStatus: a } = t.useContext(fe);
+        function DownloadDialog() {
+          const { open: isOpen, setOpen: setIsOpen, view: view } = t.useContext(DownloadDialogContext),
+            { resetStatus: resetStatus } = t.useContext(DownloadLifecycleContext);
           return r.jsxs(n.Modal, {
             destroyOnClose: !0,
             title: r.jsx(_e, {}),
             width: 900,
-            open: e,
+            open: isOpen,
             onCancel: () => {
-              (a(), i(!1));
+              (resetStatus(), setIsOpen(!1));
             },
             footer: null,
             bodyStyle: { "--secondary-text": "#333" },
             children: [
-              o === $.OPTIONS && r.jsx(DownloadOptionsDialog, {}),
-              o === $.SELECT_TO_DOWNLOAD && r.jsx(Qr, {}),
-              o === $.DOWNLOAD_ALBUM && r.jsx(BulkDownloadDialog, {}),
+              view === DownloadDialogView.OPTIONS && r.jsx(DownloadOptionsDialog, {}),
+              view === DownloadDialogView.SELECT_TO_DOWNLOAD && r.jsx(SelectMediaDownloadDialog, {}),
+              view === DownloadDialogView.DOWNLOAD_ALBUM && r.jsx(BulkDownloadDialog, {}),
             ],
           });
         }
         s.extend(Wr);
         const Zr = "PolarisIGTheme.react";
-        function ei(e, n) {
-          const [i, o] = t.useState($.OPTIONS),
-            [a, s] = t.useState(!1),
-            [l, c] = t.useState(void 0),
-            [u, d] = t.useState(void 0),
-            f = t.useRef(void 0),
-            [h, g] = t.useState(!1),
-            p = t.useMemo(() => window.___xf(Zr).isDarkMode(), []);
-          function m(e) {
-            if (e) {
-              const { view: t } = e;
-              (o(t || $.OPTIONS),
-                t === $.DOWNLOAD_ALBUM
-                  ? (e.collectionId ? c(e.collectionId) : c(void 0),
-                    e.folderName ? d(e.folderName) : d(void 0),
-                    g(!!e.isUseQuantityControl))
-                  : (c(void 0), d(void 0), g(!1)),
-                t === $.DOWNLOAD_ALBUM || t === $.SELECT_TO_DOWNLOAD
-                  ? (f.current = e.fetchQuery)
-                  : (f.current = void 0));
+        function DownloadDialogContainer(props, forwardedRef) {
+          const [view, setView] = t.useState(DownloadDialogView.OPTIONS),
+            [isOpen, setIsOpen] = t.useState(!1),
+            [collectionId, setCollectionId] = t.useState(void 0),
+            [folderName, setFolderName] = t.useState(void 0),
+            fetchQueryRef = t.useRef(void 0),
+            [isUseQuantityControl, setIsUseQuantityControl] = t.useState(!1),
+            isDarkMode = t.useMemo(() => window.___xf(Zr).isDarkMode(), []);
+          function showDialog(dialogOptions) {
+            if (dialogOptions) {
+              const { view: requestedView } = dialogOptions;
+              (setView(requestedView || DownloadDialogView.OPTIONS),
+                requestedView === DownloadDialogView.DOWNLOAD_ALBUM
+                  ? (dialogOptions.collectionId ? setCollectionId(dialogOptions.collectionId) : setCollectionId(void 0),
+                    dialogOptions.folderName ? setFolderName(dialogOptions.folderName) : setFolderName(void 0),
+                    setIsUseQuantityControl(!!dialogOptions.isUseQuantityControl))
+                  : (setCollectionId(void 0), setFolderName(void 0), setIsUseQuantityControl(!1)),
+                requestedView === DownloadDialogView.DOWNLOAD_ALBUM || requestedView === DownloadDialogView.SELECT_TO_DOWNLOAD
+                  ? (fetchQueryRef.current = dialogOptions.fetchQuery)
+                  : (fetchQueryRef.current = void 0));
             }
-            s(!0);
+            setIsOpen(!0);
           }
-          function v() {
-            s(!1);
+          function hideDialog() {
+            setIsOpen(!1);
           }
           return (
-            t.useImperativeHandle(n, () => ({ show: m, hide: v })),
-            a
+            t.useImperativeHandle(forwardedRef, () => ({ show: showDialog, hide: hideDialog })),
+            isOpen
               ? r.jsx(te, {
-                  children: r.jsx(ae.Provider, {
+                  children: r.jsx(DownloadDialogContext.Provider, {
                     value: {
-                      view: i,
-                      open: a,
-                      setOpen: s,
-                      collectionId: l,
-                      folderName: u,
-                      isDark: p,
-                      fetchQueryRef: f,
-                      isUseQuantityControl: h,
-                      ...e,
+                      view: view,
+                      open: isOpen,
+                      setOpen: setIsOpen,
+                      collectionId: collectionId,
+                      folderName: folderName,
+                      isDark: isDarkMode,
+                      fetchQueryRef: fetchQueryRef,
+                      isUseQuantityControl: isUseQuantityControl,
+                      ...props,
                     },
-                    children: r.jsx(he, {
+                    children: r.jsx(DownloadLifecycleProvider, {
                       children: r.jsx(DownloadSettingsProvider, {
-                        children: r.jsx(Cr, {
-                          children: r.jsx(we, { children: r.jsx(Jr, {}) }),
+                        children: r.jsx(ResumeCursorProvider, {
+                          children: r.jsx(DownloadHistoryProvider, { children: r.jsx(DownloadDialog, {}) }),
                         }),
                       }),
                     }),
@@ -8646,7 +8646,7 @@
               : r.jsx(r.Fragment, {})
           );
         }
-        const ti = t.forwardRef(ei),
+        const DownloadDialogController = t.forwardRef(DownloadDialogContainer),
           ni =
             ":A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD",
           ri = new RegExp(
@@ -10095,7 +10095,7 @@
           function a() {
             o.current &&
               o.current.show({
-                view: $.DOWNLOAD_ALBUM,
+                view: DownloadDialogView.DOWNLOAD_ALBUM,
                 collectionId: "",
                 folderName: "",
                 fetchQuery: async (t) => {
@@ -10157,7 +10157,7 @@
                   ],
                 }),
               }),
-              r.jsx(ti, { ref: o }),
+              r.jsx(DownloadDialogController, { ref: o }),
             ],
           });
         }
@@ -11118,7 +11118,7 @@
             h.current &&
               ((d.current = "select"),
               h.current.show({
-                view: $.DOWNLOAD_ALBUM,
+                view: DownloadDialogView.DOWNLOAD_ALBUM,
                 collectionId: "",
                 folderName: e,
                 fetchQuery: p,
@@ -11138,7 +11138,7 @@
             if (h.current) {
               ((d.current = "albums"),
                 h.current.show({
-                  view: $.DOWNLOAD_ALBUM,
+                  view: DownloadDialogView.DOWNLOAD_ALBUM,
                   collectionId,
                   isUseQuantityControl: y,
                   folderName: routeFolderName,
@@ -11157,7 +11157,7 @@
             (l(!1), g.current.setDefault());
           }
           function _() {
-            h.current && h.current.show({ view: $.OPTIONS });
+            h.current && h.current.show({ view: DownloadDialogView.OPTIONS });
           }
           return r.jsxs(r.Fragment, {
             children: [
@@ -11249,7 +11249,7 @@
                   }),
                 }),
               }),
-              r.jsx(ti, { ref: h }),
+              r.jsx(DownloadDialogController, { ref: h }),
             ],
           });
         }
@@ -19099,8 +19099,8 @@
           return n.toString();
         }
         async function downloadCurrentPostFromShortcut() {
-          const e = Sp(window.location.href);
-          if (e) {
+          const postShortcode = Sp(window.location.href);
+          if (postShortcode) {
             if (!Cp) {
               Cp = !0;
               try {
@@ -19109,32 +19109,32 @@
                   key: "hotkey-download",
                   duration: 0,
                 });
-                const t = Tp(e),
-                  n = await pe().send("getUIMemoSettings"),
-                  r = await yo(t),
-                  i = !!window[pr];
-                for (let e = 0; e < r.length; e++) {
-                  const t = r[e];
+                const mediaId = Tp(postShortcode),
+                  savedSettings = await pe().send("getUIMemoSettings"),
+                  mediaItems = await yo(mediaId),
+                  isDirect = !!window[pr];
+                for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
+                  const media = mediaItems[mediaIndex];
                   (await generateAndSaveMedia({
-                    index: e + 1,
-                    photo: t,
-                    filenameFormats: n.filenameFormats,
-                    formatType: n.formatType,
-                    isGenFolder: n.isGenFolder,
-                    isSplitFolder: n.isSplitFolder,
+                    index: mediaIndex + 1,
+                    photo: media,
+                    filenameFormats: savedSettings.filenameFormats,
+                    formatType: savedSettings.formatType,
+                    isGenFolder: savedSettings.isGenFolder,
+                    isSplitFolder: savedSettings.isSplitFolder,
                     folderName: void 0,
-                    isDirect: !i,
-                    isDownloadVideoThumbnail: n.isDownloadVideoThumbnail,
-                    isMergingVideo: n.isMergingVideo,
+                    isDirect: !isDirect,
+                    isDownloadVideoThumbnail: savedSettings.isDownloadVideoThumbnail,
+                    isMergingVideo: savedSettings.isMergingVideo,
                   }),
-                    await ce(0.25 * Math.random()));
+                    await waitForSeconds(0.25 * Math.random()));
                 }
                 _p.success({
                   content: "Download Successful",
                   key: "hotkey-download",
                 });
-              } catch (Xp) {
-                (console.error("[ESUIT] Hotkey download error:", Xp),
+              } catch (error) {
+                (console.error("[ESUIT] Hotkey download error:", error),
                   _p.error({
                     content: "Download Failed",
                     key: "hotkey-download",
@@ -19173,42 +19173,42 @@
             document.addEventListener("keydown", Dp),
             window.addEventListener("esuitContextMenuDownload", kp));
         }
-        function AudioDownloadButton(e) {
-          const { messageApi: i } = t.useContext(L),
-            [o, a] = t.useState(!1);
-          async function s() {
-            a(!0);
+        function AudioDownloadButton(props) {
+          const { messageApi: messageApi } = t.useContext(L),
+            [isDownloading, setIsDownloading] = t.useState(!1);
+          async function downloadAudio() {
+            setIsDownloading(!0);
             try {
               resetDuplicateFilenameCounts();
-              const t = await yo(e.postId),
-                n = await pe().send("getUIMemoSettings"),
-                r = t.find((e) => e.isVideo);
-              if (!r) return void i.warning("No video found in this post");
-              if (!r.audioUrl && !r.hightestSource?.audio)
-                return void i.warning("No audio available for this reel");
-              const o = !!window[pr];
+              const mediaItems = await yo(props.postId),
+                savedSettings = await pe().send("getUIMemoSettings"),
+                media = mediaItems.find((item) => item.isVideo);
+              if (!media) return void messageApi.warning("No video found in this post");
+              if (!media.audioUrl && !media.hightestSource?.audio)
+                return void messageApi.warning("No audio available for this reel");
+              const isDirect = !!window[pr];
               (await generateAndSaveMedia({
                 index: 1,
-                photo: r,
-                filenameFormats: n.filenameFormats,
-                formatType: n.formatType,
-                isGenFolder: n.isGenFolder,
-                isSplitFolder: n.isSplitFolder,
+                photo: media,
+                filenameFormats: savedSettings.filenameFormats,
+                formatType: savedSettings.formatType,
+                isGenFolder: savedSettings.isGenFolder,
+                isSplitFolder: savedSettings.isSplitFolder,
                 folderName: void 0,
-                isDirect: !o,
+                isDirect: !isDirect,
                 isAudioOnly: !0,
               }),
-                i.success("Audio download successful"));
-            } catch (Xp) {
-              (console.error("[ESUIT] Audio download error:", Xp),
-                i.error("Audio download failed"));
+                messageApi.success("Audio download successful"));
+            } catch (error) {
+              (console.error("[ESUIT] Audio download error:", error),
+                messageApi.error("Audio download failed"));
             } finally {
-              a(!1);
+              setIsDownloading(!1);
             }
           }
           return r.jsx("div", {
             className: "download-single-button",
-            children: o
+            children: isDownloading
               ? r.jsx("div", {
                   style: {
                     width: 40,
@@ -19224,7 +19224,7 @@
                   title: "Download audio only",
                   placement: "bottom",
                   children: r.jsxs("svg", {
-                    onClick: s,
+                    onClick: downloadAudio,
                     style: {
                       width: 24,
                       height: 24,
@@ -19280,123 +19280,123 @@
             : null;
         }
         const Mp = t.memo(jp, (e, t) => e.postId === t.postId);
-        function createIndividualDownloadActions(e) {
-          const { messageApi: n } = t.useContext(L);
-          async function r(t, r) {
-            e.setIsDownloading(!0);
-            let o = await yo(t);
-            const a = await pe().send("getUIMemoSettings");
-            void 0 !== r && (o = [o[r]]);
-            for (let e = 0; e < o.length; e++) {
-              const t = o[e];
-              (await i({
-                photo: t,
-                index: e + 1,
-                filenameFormats: a.filenameFormats,
-                formatType: a.formatType,
-                isGenFolder: a.isGenFolder,
-                isSplitFolder: a.isSplitFolder,
-                isDownloadVideoThumbnail: a.isDownloadVideoThumbnail,
-                isMergingVideo: a.isMergingVideo,
+        function createIndividualDownloadActions(downloadActions) {
+          const { messageApi: messageApi } = t.useContext(L);
+          async function downloadPost(postId, selectedMediaIndex) {
+            downloadActions.setIsDownloading(!0);
+            let mediaItems = await yo(postId);
+            const savedSettings = await pe().send("getUIMemoSettings");
+            void 0 !== selectedMediaIndex && (mediaItems = [mediaItems[selectedMediaIndex]]);
+            for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
+              const media = mediaItems[mediaIndex];
+              (await downloadPhoto({
+                photo: media,
+                index: mediaIndex + 1,
+                filenameFormats: savedSettings.filenameFormats,
+                formatType: savedSettings.formatType,
+                isGenFolder: savedSettings.isGenFolder,
+                isSplitFolder: savedSettings.isSplitFolder,
+                isDownloadVideoThumbnail: savedSettings.isDownloadVideoThumbnail,
+                isMergingVideo: savedSettings.isMergingVideo,
               }),
-                await ce((250 * Math.random()) / 1e3));
+                await waitForSeconds((250 * Math.random()) / 1e3));
             }
-            (n.success("Download Successful"), e.setIsDownloading(!1));
+            (messageApi.success("Download Successful"), downloadActions.setIsDownloading(!1));
           }
-          async function i(e) {
+          async function downloadPhoto(downloadOptions) {
             await generateAndSaveMedia({
-              index: e.index,
-              photo: e.photo,
-              filenameFormats: e.filenameFormats,
-              formatType: e.formatType,
-              isGenFolder: e.isGenFolder,
-              isSplitFolder: e.isSplitFolder,
+              index: downloadOptions.index,
+              photo: downloadOptions.photo,
+              filenameFormats: downloadOptions.filenameFormats,
+              formatType: downloadOptions.formatType,
+              isGenFolder: downloadOptions.isGenFolder,
+              isSplitFolder: downloadOptions.isSplitFolder,
               folderName: void 0,
               isDirect: !0,
-              isDownloadVideoThumbnail: e.isDownloadVideoThumbnail,
-              isMergingVideo: e.isMergingVideo,
+              isDownloadVideoThumbnail: downloadOptions.isDownloadVideoThumbnail,
+              isMergingVideo: downloadOptions.isMergingVideo,
             });
           }
-          return { directDownload: r, downloadPhoto: i };
+          return { directDownload: downloadPost, downloadPhoto: downloadPhoto };
         }
         const Pp = "PolarisInstapi";
-        function HighlightDownloadControls(i) {
-          const o = t.useRef(null),
+        function HighlightDownloadControls(props) {
+          const dialogRef = t.useRef(null),
             {
-              filenameFormats: s,
-              formatType: l,
-              isGenFolder: c,
-              isSplitFolder: u,
-              downloadType: d,
-              isDownloadVideoThumbnail: f,
-              isMergingVideo: h,
+              filenameFormats: filenameFormats,
+              formatType: formatType,
+              isGenFolder: isGenFolder,
+              isSplitFolder: isSplitFolder,
+              downloadType: downloadType,
+              isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+              isMergingVideo: isMergingVideo,
             } = t.useContext(DownloadSettingsContext),
-            { messageApi: g } = t.useContext(L),
-            [p, m] = t.useState(!1),
-            { directDownload: v, downloadPhoto: y } = createIndividualDownloadActions({
-              setIsDownloading: m,
+            { messageApi: messageApi } = t.useContext(L),
+            [isDownloading, setIsDownloading] = t.useState(!1),
+            { directDownload: directDownload, downloadPhoto: downloadPhoto } = createIndividualDownloadActions({
+              setIsDownloading: setIsDownloading,
             });
-          function w() {
-            o.current && o.current.show({ view: $.OPTIONS });
+          function openOptions() {
+            dialogRef.current && dialogRef.current.show({ view: DownloadDialogView.OPTIONS });
           }
-          function x() {
+          function downloadCurrentHighlightMedia() {
             window.__currentHighlightItemId
-              ? (resetDuplicateFilenameCounts(), v(window.__currentHighlightItemId))
-              : g.error("Unable to find current highlight ID.");
+              ? (resetDuplicateFilenameCounts(), directDownload(window.__currentHighlightItemId))
+              : messageApi.error("Unable to find current highlight ID.");
           }
-          function b() {
-            o.current &&
-              o.current.show({
-                view: $.SELECT_TO_DOWNLOAD,
+          function openHighlightSelection() {
+            dialogRef.current &&
+              dialogRef.current.show({
+                view: DownloadDialogView.SELECT_TO_DOWNLOAD,
                 fetchQuery: async () => ({
                   ifHaveMore: !1,
-                  items: await C(),
+                  items: await fetchHighlightMedia(),
                   nextParams: !0,
                 }),
               });
           }
-          async function _() {
+          async function downloadAllHighlightMedia() {
             resetDuplicateFilenameCounts();
-            const e = await C();
-            for (let t = 0; t < e.length; t++) {
-              const n = e[t];
-              (d === DownloadType.IMAGES_ONLY && n.isVideo) ||
-                (await y({
-                  photo: n,
-                  index: t + 1,
-                  filenameFormats: s,
-                  isSplitFolder: u,
-                  formatType: l,
-                  isGenFolder: c,
-                  isDownloadVideoThumbnail: f,
-                  isMergingVideo: h,
+            const mediaItems = await fetchHighlightMedia();
+            for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
+              const media = mediaItems[mediaIndex];
+              (downloadType === DownloadType.IMAGES_ONLY && media.isVideo) ||
+                (await downloadPhoto({
+                  photo: media,
+                  index: mediaIndex + 1,
+                  filenameFormats: filenameFormats,
+                  isSplitFolder: isSplitFolder,
+                  formatType: formatType,
+                  isGenFolder: isGenFolder,
+                  isDownloadVideoThumbnail: isDownloadVideoThumbnail,
+                  isMergingVideo: isMergingVideo,
                 }),
-                await ce((250 * Math.random()) / 1e3));
+                await waitForSeconds((250 * Math.random()) / 1e3));
             }
-            g.success("Download Successful");
+            messageApi.success("Download Successful");
           }
-          async function C() {
-            const t = await window
+          async function fetchHighlightMedia() {
+            const apiResponse = await window
                 .___xf(Pp)
                 .apiGet("/api/v1/feed/reels_media/", {
-                  query: { reel_ids: [i.reelId] },
+                  query: { reel_ids: [props.reelId] },
                 }),
-              n = Object.values(t.data.reels);
-            let r = [];
+              reels = Object.values(apiResponse.data.reels);
+            let mediaItems = [];
             return (
-              n.map((t) => {
-                r.push(
+              reels.map((reel) => {
+                mediaItems.push(
                   ...wo(
-                    t.items.map((n) => ({
-                      ...n,
-                      authorName: e.get(t, "user.username"),
-                      fullName: e.get(t, "user.full_name"),
+                    reel.items.map((media) => ({
+                      ...media,
+                      authorName: e.get(reel, "user.username"),
+                      fullName: e.get(reel, "user.full_name"),
                     })),
                   ),
                 );
               }),
-              (r = r.flat()),
-              r
+              (mediaItems = mediaItems.flat()),
+              mediaItems
             );
           }
           return r.jsxs("div", {
@@ -19414,7 +19414,7 @@
                   children: "ESUIT | Downloader",
                 }),
                 content: r.jsx(n.Spin, {
-                  spinning: p,
+                  spinning: isDownloading,
                   children: r.jsxs(n.Space, {
                     direction: "vertical",
                     size: 8,
@@ -19422,27 +19422,27 @@
                       r.jsx(n.Button, {
                         block: !0,
                         icon: r.jsx(a.DownloadOutlined, {}),
-                        onClick: x,
+                        onClick: downloadCurrentHighlightMedia,
                         children: "Download Current Highlight",
                       }),
                       r.jsx(n.Button, {
                         block: !0,
                         type: "primary",
                         icon: r.jsx(a.SelectOutlined, {}),
-                        onClick: b,
+                        onClick: openHighlightSelection,
                         children: "Select to Download",
                       }),
                       r.jsx(n.Button, {
                         block: !0,
                         icon: r.jsx(a.SettingOutlined, {}),
-                        onClick: w,
+                        onClick: openOptions,
                         children: "Options",
                       }),
                     ],
                   }),
                 }),
                 placement: "top",
-                children: p
+                children: isDownloading
                   ? r.jsx("div", {
                       style: {
                         width: 40,
@@ -19465,11 +19465,11 @@
                           margin: "0 8px",
                           cursor: "pointer",
                         },
-                        onClick: x,
+                        onClick: downloadCurrentHighlightMedia,
                       }),
                     }),
               }),
-              r.jsx(ti, { ref: o }),
+              r.jsx(DownloadDialogController, { ref: dialogRef }),
             ],
           });
         }
@@ -19505,7 +19505,7 @@
           }
           function d() {
             (resetDuplicateFilenameCounts(),
-              i.current && i.current.show({ view: $.OPTIONS }));
+              i.current && i.current.show({ view: DownloadDialogView.OPTIONS }));
           }
           function f() {
             (resetDuplicateFilenameCounts(),
@@ -19514,7 +19514,7 @@
           function h() {
             i.current &&
               i.current.show({
-                view: $.SELECT_TO_DOWNLOAD,
+                view: DownloadDialogView.SELECT_TO_DOWNLOAD,
                 fetchQuery: async () => ({
                   ifHaveMore: !1,
                   items: await yo(e.postId),
@@ -19593,7 +19593,7 @@
                       }),
                     }),
               }),
-              r.jsx(ti, { ref: i }),
+              r.jsx(DownloadDialogController, { ref: i }),
             ],
           });
         }
