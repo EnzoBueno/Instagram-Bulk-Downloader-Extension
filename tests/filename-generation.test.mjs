@@ -800,7 +800,7 @@ test("background download handler keeps the provided filename and uses Chrome do
      ${between(
        backgroundSource,
        "function registerDownloadFileByUriHandler(messagingClient) {",
-       "const jt =",
+       "const downloadedFilesIdBucketSchema =",
      )}
      this.registerDownloadHandler = registerDownloadFileByUriHandler;`,
     context,

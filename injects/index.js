@@ -1012,125 +1012,130 @@
             ],
           });
         }
-        function parseAjaxError(e) {
-          let value = e;
-          if ("string" == typeof value)
-            for (let depth = 0; depth < 2 && "string" == typeof value; depth++)
+        function parseAjaxError(errorValue) {
+          let parsedError = errorValue;
+          if ("string" == typeof parsedError)
+            for (
+              let parseDepth = 0;
+              parseDepth < 2 && "string" == typeof parsedError;
+              parseDepth++
+            )
               try {
-                value = JSON.parse(value);
+                parsedError = JSON.parse(parsedError);
               } catch {
                 break;
               }
           if (
-            value instanceof Error &&
-            "string" == typeof value.message &&
-            value.message.trim().startsWith("{")
+            parsedError instanceof Error &&
+            "string" == typeof parsedError.message &&
+            parsedError.message.trim().startsWith("{")
           )
             try {
-              const parsed = JSON.parse(value.message);
-              parsed &&
-                "object" == typeof parsed &&
-                (value = { ...value, ...parsed });
+              const parsedMessage = JSON.parse(parsedError.message);
+              parsedMessage &&
+                "object" == typeof parsedMessage &&
+                (parsedError = { ...parsedError, ...parsedMessage });
             } catch {}
-          return value;
+          return parsedError;
         }
-        function getHttpStatus(e) {
-          const value = parseAjaxError(e),
-            candidates = [
-              value?.statusCode,
-              value?.status,
-              value?.status_code,
-              value?.response?.status,
-              value?.response?.statusCode,
-              value?.responseObject?.status,
-              value?.responseObject?.statusCode,
-              value?.xhr?.status,
+        function getHttpStatus(errorValue) {
+          const parsedError = parseAjaxError(errorValue),
+            statusCandidates = [
+              parsedError?.statusCode,
+              parsedError?.status,
+              parsedError?.status_code,
+              parsedError?.response?.status,
+              parsedError?.response?.statusCode,
+              parsedError?.responseObject?.status,
+              parsedError?.responseObject?.statusCode,
+              parsedError?.xhr?.status,
             ];
-          for (const candidate of candidates) {
-            if (null == candidate || "" === candidate) continue;
-            const status = Number(candidate);
-            if (Number.isInteger(status) && status >= 100 && status <= 599)
-              return status;
+          for (const candidateStatus of statusCandidates) {
+            if (null == candidateStatus || "" === candidateStatus) continue;
+            const statusCode = Number(candidateStatus);
+            if (Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599)
+              return statusCode;
           }
           return null;
         }
-        function errorText(e) {
-          const value = parseAjaxError(e);
-          if ("string" == typeof value) return value;
-          const parts = [
-            e instanceof Error ? e.message : null,
-            value?.message,
-            value?.name,
-            value?.statusCode,
-            value?.status,
-            value?.status_code,
-            value?.url,
-            value?.responseText,
-            value?.networkError,
-            value?.error?.message,
-            value?.responseObject?.message,
+        function errorText(errorValue) {
+          const parsedError = parseAjaxError(errorValue);
+          if ("string" == typeof parsedError) return parsedError;
+          const errorParts = [
+            errorValue instanceof Error ? errorValue.message : null,
+            parsedError?.message,
+            parsedError?.name,
+            parsedError?.statusCode,
+            parsedError?.status,
+            parsedError?.status_code,
+            parsedError?.url,
+            parsedError?.responseText,
+            parsedError?.networkError,
+            parsedError?.error?.message,
+            parsedError?.responseObject?.message,
           ];
           try {
-            parts.push(JSON.stringify(value));
+            errorParts.push(JSON.stringify(parsedError));
           } catch {}
-          return parts
+          return errorParts
             .filter(
-              (part) =>
-                ("string" == typeof part && part.length > 0) ||
-                "number" == typeof part,
+              (errorPart) =>
+                ("string" == typeof errorPart && errorPart.length > 0) ||
+                "number" == typeof errorPart,
             )
             .join(" ");
         }
-        function isHttp429Error(e) {
+        function isHttp429Error(error) {
           return (
-            429 === getHttpStatus(e) ||
+            429 === getHttpStatus(error) ||
             /HTTP(?:_STATUS)?\s*[:=]?\s*429\b|(?:status|statusCode|status_code)["']?\s*[:=]\s*["']?429\b/i.test(
-              errorText(e),
+              errorText(error),
             )
           );
         }
-        function isAuthenticationRestriction(e) {
-          const status = getHttpStatus(e);
+        function isAuthenticationRestriction(error) {
+          const status = getHttpStatus(error);
           return (
             401 === status ||
             403 === status ||
             /login_required|checkpoint_required|challenge_required|authentication required|not authenticated|login required|sign in required/i.test(
-              errorText(e),
+              errorText(error),
             )
           );
         }
-        function isGraphQLSchemaError(e) {
+        function isGraphQLSchemaError(error) {
           return (
-            !isHttp429Error(e) &&
-            !isAuthenticationRestriction(e) &&
+            !isHttp429Error(error) &&
+            !isAuthenticationRestriction(error) &&
             /1675012|missing_required_variable_value|GRAPHQL_VALIDATION_FAILED|graphql validation|validation error|syntax error|cannot query field|unknown (?:argument|field|type)|variable .*?(?:was not provided|of required type)|expected value of type|argument .*? is required/i.test(
-              errorText(e),
+              errorText(error),
             )
           );
         }
-        function getRetryAfterMs(e) {
-          const value = parseAjaxError(e),
+        function getRetryAfterMs(error) {
+          const parsedError = parseAjaxError(error),
             headers =
-              value?.headers ??
-              value?.response?.headers ??
-              value?.responseObject?.headers,
-            xhr = value?.xhr ?? value?.request;
-          let header = null;
+              parsedError?.headers ??
+              parsedError?.response?.headers ??
+              parsedError?.responseObject?.headers,
+            request = parsedError?.xhr ?? parsedError?.request;
+          let retryAfterHeader = null;
           if (headers && "function" == typeof headers.get)
-            header = headers.get("Retry-After");
+            retryAfterHeader = headers.get("Retry-After");
           else if (headers)
-            header = headers["Retry-After"] ?? headers["retry-after"];
+            retryAfterHeader =
+              headers["Retry-After"] ?? headers["retry-after"];
           if (
-            null == header &&
-            xhr &&
-            "function" == typeof xhr.getResponseHeader
+            null == retryAfterHeader &&
+            request &&
+            "function" == typeof request.getResponseHeader
           )
-            header = xhr.getResponseHeader("Retry-After");
+            retryAfterHeader = request.getResponseHeader("Retry-After");
           for (const candidate of [
-            value?.retryAfter,
-            value?.retry_after,
-            value?.retryAfterSeconds,
-            header,
+            parsedError?.retryAfter,
+            parsedError?.retry_after,
+            parsedError?.retryAfterSeconds,
+            retryAfterHeader,
           ]) {
             if (null == candidate || "" === candidate) continue;
             if ("number" == typeof candidate && Number.isFinite(candidate))
@@ -1153,51 +1158,54 @@
             resumeAt: null === retryAfterMs ? null : Date.now() + retryAfterMs,
           };
         }
-        function Ce(e) {
-          const t = errorText(e);
+        function isInstagramRateLimitError(error) {
+          const errorMessage = errorText(error);
           return (
-            isHttp429Error(e) ||
-            (!isGraphQLSchemaError(e) &&
-              (t.includes("1390008") ||
-                t.includes("1348007") ||
-                t.includes("3252001") ||
-                t.includes("1404006") ||
-                t.includes("1675004") ||
-                t.includes("1404078") ||
-                t.includes("Request is too frequent") ||
-                t.includes("Rate limit") ||
-                t.includes("rate_limit_exceeded")))
+            isHttp429Error(error) ||
+            (!isGraphQLSchemaError(error) &&
+              (errorMessage.includes("1390008") ||
+                errorMessage.includes("1348007") ||
+                errorMessage.includes("3252001") ||
+                errorMessage.includes("1404006") ||
+                errorMessage.includes("1675004") ||
+                errorMessage.includes("1404078") ||
+                errorMessage.includes("Request is too frequent") ||
+                errorMessage.includes("Rate limit") ||
+                errorMessage.includes("rate_limit_exceeded")))
           );
         }
-        function Se(e) {
-          return isHttp429Error(e)
+        function getUserFacingErrorMessage(errorMessage) {
+          return isHttp429Error(errorMessage)
             ? "Instagram temporarily returned HTTP 429. Downloads are paused; wait before resuming."
-            : isAuthenticationRestriction(e)
+            : isAuthenticationRestriction(errorMessage)
               ? "Instagram requires authentication or a security check. Resolve it before resuming."
-              : e.includes("it was read from disk")
+              : errorMessage.includes("it was read from disk")
                 ? "The disk where the folder for storing images is located is either full or disconnected. Please check your disk."
-                : isGraphQLSchemaError(e)
+                : isGraphQLSchemaError(errorMessage)
                   ? "Instagram rejected the GraphQL request because required variables or schema fields do not match. This is not a rate limit; reload Instagram and try again."
-                  : Ce(e)
+                  : isInstagramRateLimitError(errorMessage)
                     ? "Due to excessive API requests, Instagram returned a rate limit. Please wait before trying again."
-                    : e.includes("HTTP 500 HTTP_SERVER_ERROR")
+                    : errorMessage.includes("HTTP 500 HTTP_SERVER_ERROR")
                       ? "It seems the requested resource is missing, which typically occurs when trying to download data from a few years ago. This is a Facebook error, not an error of this extension. If you firmly believe this is an error with the extension, please contact us."
-                      : e;
+                      : errorMessage;
         }
-        function Te(e) {
-          if (!e) return "unknown errors";
-          if (e?.error?.message) return e.error.message;
-          if (e?.[0]?.error?.message) return e[0].error.message;
-          if (e?.error_subcode && e?.message) return e.message;
-          if (e?.errors?.[0]?.message) return e.errors[0].message;
-          if (e?.[0]?.message && e?.[0]?.error_subcode) return e[0].message;
-          if (e?.[0]?.message) return e[0].message;
-          if (e?.message) return e.message;
-          let t = "";
+        function getErrorMessage(errorValue) {
+          if (!errorValue) return "unknown errors";
+          if (errorValue?.error?.message) return errorValue.error.message;
+          if (errorValue?.[0]?.error?.message) return errorValue[0].error.message;
+          if (errorValue?.error_subcode && errorValue?.message)
+            return errorValue.message;
+          if (errorValue?.errors?.[0]?.message)
+            return errorValue.errors[0].message;
+          if (errorValue?.[0]?.message && errorValue?.[0]?.error_subcode)
+            return errorValue[0].message;
+          if (errorValue?.[0]?.message) return errorValue[0].message;
+          if (errorValue?.message) return errorValue.message;
+          let serializedError = "";
           try {
-            t = JSON.stringify(e);
-          } catch (n) {}
-          return t.toString();
+            serializedError = JSON.stringify(errorValue);
+          } catch (serializationError) {}
+          return serializedError.toString();
         }
         const Ee = "__fb_error_records",
           Fe = 10;
@@ -1209,42 +1217,62 @@
             return String(e).split(/[?#]/, 1)[0];
           }
         }
-        function __esuitErrorCategory(e) {
-          return e?.name === "AbortError"
+        function __esuitErrorCategory(error) {
+          return error?.name === "AbortError"
             ? "timeout"
-            : null !== getHttpStatus(e)
+            : null !== getHttpStatus(error)
               ? "http"
-              : e instanceof TypeError
+              : error instanceof TypeError
                 ? "network"
                 : "unknown";
         }
-        function __esuitLogRequestFailure(e, t, n, r) {
+        function __esuitLogRequestFailure(
+          requestUrl,
+          operationName,
+          mediaId,
+          error,
+        ) {
           console.error("[ESUIT request diagnostic]", {
-            url: __esuitSafeURL(e),
-            operation: t,
-            postId: n ?? null,
-            errorCategory: __esuitErrorCategory(r),
+            url: __esuitSafeURL(requestUrl),
+            operation: operationName,
+            postId: mediaId ?? null,
+            errorCategory: __esuitErrorCategory(error),
           });
         }
-        async function __esuitFetch(e, t, n, r) {
+        async function __esuitFetch(
+          url,
+          fetchOptions,
+          operationName,
+          mediaId,
+        ) {
           try {
-            return await fetch(e, t);
-          } catch (i) {
-            __esuitLogRequestFailure(e, n, r, i);
-            throw i;
+            return await fetch(url, fetchOptions);
+          } catch (fetchError) {
+            __esuitLogRequestFailure(
+              url,
+              operationName,
+              mediaId,
+              fetchError,
+            );
+            throw fetchError;
           }
         }
         function __esuitAccount() {
-          const e = window.location.pathname.split("/").filter(Boolean)[0];
+          const accountName = window.location.pathname
+            .split("/")
+            .filter(Boolean)[0];
           try {
-            return e ? decodeURIComponent(e) : "unknown";
+            return accountName
+              ? decodeURIComponent(accountName)
+              : "unknown";
           } catch {
-            return e || "unknown";
+            return accountName || "unknown";
           }
         }
-        function __esuitSafeErrorMessage(e) {
-          return Te(e).replace(/https?:\/\/[^\s"'<>?#]+[?#][^\s"'<>]*/g, (e) =>
-            __esuitSafeURL(e),
+        function __esuitSafeErrorMessage(error) {
+          return getErrorMessage(error).replace(
+            /https?:\/\/[^\s"'<>?#]+[?#][^\s"'<>]*/g,
+            (matchedUrl) => __esuitSafeURL(matchedUrl),
           );
         }
         function De(e, t, n) {
@@ -1275,15 +1303,18 @@
             );
           }
         }
-        function Oe(e, t) {
-          const i = Te(t),
-            o = `id${Math.ceil(9999 * Math.random())}`;
-          e.error({
+        function showApiRequestErrorModal(modalApi, error) {
+          const errorMessage = getErrorMessage(error),
+            buttonId = `id${Math.ceil(9999 * Math.random())}`;
+          modalApi.error({
             title: "Api Request Error",
             width: 530,
             content: r.jsxs("div", {
               children: [
-                r.jsx("code", { style: { fontSize: 10 }, children: Se(i) }),
+                r.jsx("code", {
+                  style: { fontSize: 10 },
+                  children: getUserFacingErrorMessage(errorMessage),
+                }),
                 r.jsxs("div", {
                   style: {
                     marginTop: 24,
@@ -1296,27 +1327,29 @@
                       style: { marginBottom: 8 },
                       size: "small",
                       type: "text",
-                      id: o,
+                      id: buttonId,
                       onClick: () => {
-                        const e = {
+                        const errorReport = {
                             message: {
-                              errorMsg: i,
-                              stack: t?.stack ?? "",
-                              description: t?.description,
+                              errorMsg: errorMessage,
+                              stack: error?.stack ?? "",
+                              description: error?.description,
                             },
                             href: window.location.href,
                             stacks: Ae(),
                             errors: ke(),
                           },
-                          n = new TextEncoder().encode(JSON.stringify(e));
+                          encodedErrorReport = new TextEncoder().encode(
+                            JSON.stringify(errorReport),
+                          );
                         Ie(
-                          new Blob([n], {
+                          new Blob([encodedErrorReport], {
                             type: "application/json;charset=utf-8",
                           }),
                           "ESUIT error message please send it to the developer.json",
                         );
-                        const r = document.querySelector(`#${o}`);
-                        r && (r.innerHTML = "Downloaded");
+                        const button = document.querySelector(`#${buttonId}`);
+                        button && (button.innerHTML = "Downloaded");
                       },
                       children: "Download errors message",
                     }),
@@ -1529,7 +1562,7 @@
           Ue = "https://graphql-info.esuit.dev",
           Ve = "https://esuit-dev-site-graphql-args.web.app",
           ze = "graphql_config_cache_",
-          qe = { maxRetries: 3, retryDelay: 1e3 },
+          GRAPHQL_RETRY_OPTIONS = { maxRetries: 3, retryDelay: 1e3 },
           Ge = "Comet",
           We = "Bootloader",
           Ye = "RelayEF",
@@ -1544,7 +1577,8 @@
             context: t,
           };
         }
-        const Je = (e) => new Promise((t) => setTimeout(t, e));
+        const waitForRetryDelay = (delayMs) =>
+          new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
         function Ze(e, t) {
           const n = `${t}.graphql`;
           let r = !1;
@@ -1926,7 +1960,8 @@
                             }, $e)));
                         }
                       } catch (o) {
-                        const e = o instanceof Error ? Te(o) : String(o);
+                        const e =
+                          o instanceof Error ? getErrorMessage(o) : String(o);
                         (De("graphqlRequest 3", e, r),
                           t(
                             new Error(
@@ -1953,54 +1988,69 @@
                   }),
                   p.send());
               } catch (o) {
-                const e = o instanceof Error ? Te(o) : String(o);
+                const e =
+                  o instanceof Error ? getErrorMessage(o) : String(o);
                 (De("graphqlRequest 4", e, r),
                   t(new Error(`graphql request unknown error [${i}]: ${e}`)));
               }
             });
           } catch (s) {
-            const e = s instanceof Error ? Te(s) : String(s);
+            const e =
+              s instanceof Error ? getErrorMessage(s) : String(s);
             throw new Error(`graphql config error [${i}]: ${e}`);
           }
         }
-        async function pt(e, t, n, r, i = qe) {
-          const { maxRetries: o, retryDelay: a } = i;
-          let s = null;
-          for (let c = 0; c <= o; c++)
+        async function requestGraphQLWithRetries(
+          requestOptions,
+          routerDispatcher,
+          isInstagramHost,
+          reportErrorToSentry,
+          retryOptions = GRAPHQL_RETRY_OPTIONS,
+        ) {
+          const { maxRetries: retryLimit, retryDelay: baseDelayMs } =
+            retryOptions;
+          let lastError = null;
+          for (let retryIndex = 0; retryIndex <= retryLimit; retryIndex++)
             try {
-              if (c > 0) {
-                const t = a * Math.pow(2, c - 1);
+              if (retryIndex > 0) {
+                const retryDelayMs =
+                  baseDelayMs * Math.pow(2, retryIndex - 1);
                 (console.warn(
-                  `Retrying GraphQL request [${e.graphqlName}], attempt ${c} of ${o}`,
+                  `Retrying GraphQL request [${requestOptions.graphqlName}], attempt ${retryIndex} of ${retryLimit}`,
                 ),
-                  await Je(t));
+                  await waitForRetryDelay(retryDelayMs));
               }
-              return await gt(e, t, n, r);
-            } catch (l) {
+              return await gt(
+                requestOptions,
+                routerDispatcher,
+                isInstagramHost,
+                reportErrorToSentry,
+              );
+            } catch (requestError) {
               if (
-                ((s =
-                  l instanceof Error
-                    ? l
-                    : l && "object" == typeof l
+                ((lastError =
+                  requestError instanceof Error
+                    ? requestError
+                    : requestError && "object" == typeof requestError
                       ? Object.assign(
-                          new Error(errorText(l) || "Request failed"),
-                          l,
+                          new Error(errorText(requestError) || "Request failed"),
+                          requestError,
                         )
-                      : new Error(String(l))),
-                isGraphQLSchemaError(s) ||
-                  isHttp429Error(s) ||
-                  isAuthenticationRestriction(s) ||
-                  c === o)
+                      : new Error(String(requestError))),
+                isGraphQLSchemaError(lastError) ||
+                  isHttp429Error(lastError) ||
+                  isAuthenticationRestriction(lastError) ||
+                  retryIndex === retryLimit)
               )
                 throw (
                   console.error(
-                    `GraphQL request failed after ${c} retries:`,
-                    s,
+                    `GraphQL request failed after ${retryIndex} retries:`,
+                    lastError,
                   ),
-                  s
+                  lastError
                 );
             }
-          throw s || new Error("Unknown error occurred");
+          throw lastError || new Error("Unknown error occurred");
         }
         const mt = "useCometRouterDispatcher";
         function vt(e) {
@@ -2016,15 +2066,18 @@
               );
             }, [n]);
           return {
-            graphqlRequest: async function (e, t = qe) {
-              return pt(
-                e,
+            graphqlRequest: async function (
+              requestOptions,
+              retryOptions = GRAPHQL_RETRY_OPTIONS,
+            ) {
+              return requestGraphQLWithRetries(
+                requestOptions,
                 i,
                 r,
-                (e) => {
-                  o.send("sentry", e);
+                (error) => {
+                  o.send("sentry", error);
                 },
-                t,
+                retryOptions,
               );
             },
             findValueFromLoadQueryData: tt,
@@ -7088,30 +7141,33 @@
         window[mr] = {};
         const ResumeCursorContext = t.createContext(null);
         function ResumeCursorProvider(providerProps) {
-          const { collectionId: collectionId, open: isDialogOpen } = t.useContext(DownloadDialogContext),
+          const {
+              collectionId: collectionToken,
+              open: isDialogOpen,
+            } = t.useContext(DownloadDialogContext),
             { downloadCountRef: downloadCountRef, resumeDownloadPayload: resumeDownloadPayloadRef } =
               t.useContext(DownloadLifecycleContext),
             messageClient = pe(),
             [resumeCursor, setResumeCursor] = t.useState(null);
-          function updateResumeCursor(cursor) {
-            if (!collectionId) return;
-            if (resumeDownloadPayloadRef.current && resumeDownloadPayloadRef.current?.lastCursor === cursor) return;
+          function updateResumeCursor(lastCursor) {
+            if (!collectionToken) return;
+            if (resumeDownloadPayloadRef.current && resumeDownloadPayloadRef.current?.lastCursor === lastCursor) return;
             const previousResumeIndex = resumeDownloadPayloadRef.current?.lastIndex ?? 0;
             messageClient.send("setResumeCursor", {
-              collectionToken: collectionId,
-              lastCursor: cursor,
+              collectionToken: collectionToken,
+              lastCursor: lastCursor,
               lastIndex: downloadCountRef.current + previousResumeIndex,
             });
           }
           function removeResumeCursor() {
-            return collectionId && messageClient.send("removeResumeCursor", collectionId);
+            return collectionToken && messageClient.send("removeResumeCursor", collectionToken);
           }
           return (
             t.useEffect(() => {
-              collectionId &&
+              collectionToken &&
                 isDialogOpen &&
                 messageClient
-                  .send("getResumeCursor", collectionId)
+                  .send("getResumeCursor", collectionToken)
                   .then((restoredCursor) => {
                     setResumeCursor(restoredCursor);
                   })
@@ -7119,7 +7175,7 @@
                     (console.error("Failed to restore resume cursor:", error),
                       setResumeCursor(null));
                   });
-            }, [collectionId, isDialogOpen]),
+            }, [collectionToken, isDialogOpen]),
             r.jsx(ResumeCursorContext.Provider, {
               value: {
                 resumeCursor: resumeCursor,
@@ -7619,8 +7675,8 @@
             { download: downloadMedia } = createBulkMediaDownloader(),
             { quantityGuard: applyQuantityGuard } = createMediaQuantityGuard(),
             { removeResumeCursor: removeResumeCursor, updateResumeCursor: updateResumeCursor } = t.useContext(ResumeCursorContext),
-            skipped = t.useRef([]),
-            paused = t.useRef(null);
+            skippedErrorsRef = t.useRef([]),
+            pausedDownloadRef = t.useRef(null);
           async function startFetchAndDownload(nextParams, resumeCursor) {
             if (isStopManuallyRef.current) return;
             if (
@@ -7639,7 +7695,7 @@
             if (!fetchQueryRef.current) return;
             await setIsFetchingNextPageRef(!0);
             let pageResult,
-              attempt = 0;
+              enumerationAttempt = 0;
             for (;;)
               try {
                 pageResult = await fetchQueryRef.current({
@@ -7650,9 +7706,9 @@
                 });
                 break;
               } catch (error) {
-                attempt++;
-                const isSavedCollection = window.location.pathname.includes("/saved/");
-                isSavedCollection ||
+                enumerationAttempt++;
+                const isSavedCollectionRoute = window.location.pathname.includes("/saved/");
+                isSavedCollectionRoute ||
                   __esuitLogRequestFailure(
                     window.location.href,
                     "collection_enumeration",
@@ -7663,20 +7719,20 @@
                   isGraphQLSchemaError(error) ||
                   isHttp429Error(error) ||
                   isAuthenticationRestriction(error) ||
-                  attempt >= 3
+                  enumerationAttempt >= 3
                 ) {
                   await setIsFetchingNextPageRef(!1);
                   if (isHttp429Error(error) || isAuthenticationRestriction(error)) {
-                    paused.current = createPausedDownload(error, {
+                    pausedDownloadRef.current = createPausedDownload(error, {
                       kind: "enumeration",
-                      nextParams: isSavedCollection,
+                      nextParams: isSavedCollectionRoute,
                       resumeCursor: resumeCursor,
                     });
                     return;
                   }
                   throw error;
                 }
-                await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * attempt));
+                await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * enumerationAttempt));
               }
             if (
               (isUseQuantityControl && (pageResult = applyQuantityGuard(pageResult)),
@@ -7686,7 +7742,7 @@
             ) {
               const batchResult = await processMediaBatch(pageResult.items);
               if (batchResult?.paused) {
-                paused.current = createPausedDownload(batchResult.error, {
+                pausedDownloadRef.current = createPausedDownload(batchResult.error, {
                   kind: "media",
                   items: batchResult.pendingItems,
                   nextParams: pageResult.nextParams,
@@ -7698,7 +7754,7 @@
               }
             }
             if (pageResult.pauseError) {
-              paused.current = createPausedDownload(pageResult.pauseError, {
+              pausedDownloadRef.current = createPausedDownload(pageResult.pauseError, {
                 kind: "enumeration",
                 nextParams: pageResult.nextParams,
                 resumeCursor: resumeCursor,
@@ -7711,7 +7767,7 @@
             } else (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
           }
           async function downloadMediaWithRetries(media) {
-            let attempt = 0;
+            let mediaAttempt = 0;
             for (;;)
               try {
                 await downloadMedia(media);
@@ -7719,9 +7775,9 @@
               } catch (error) {
                 if (isHttp429Error(error) || isAuthenticationRestriction(error))
                   throw error;
-                attempt++;
-                if (attempt < 3 && !isStopManuallyRef.current) {
-                  await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * attempt));
+                mediaAttempt++;
+                if (mediaAttempt < 3 && !isStopManuallyRef.current) {
+                  await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * mediaAttempt));
                   continue;
                 }
                 const record = {
@@ -7731,19 +7787,19 @@
                     ? `https://www.instagram.com/${media.isVideo ? "reel" : "p"}/${encodeURIComponent(media.code)}/`
                     : window.location.origin + window.location.pathname,
                   errorMessage: __esuitSafeErrorMessage(error),
-                  attempts: attempt,
+                  attempts: mediaAttempt,
                   timestamp: new Date().toISOString(),
                   operation: "individual_media_download",
                   errorCategory: __esuitErrorCategory(error),
                 };
-                (skipped.current.push(record),
+                (skippedErrorsRef.current.push(record),
                   setStatus(media.id, "error"),
                   processed());
                 return;
               }
           }
-          async function processMediaBatch(mediaItems, allowExisting) {
-            if (!Array.isArray(mediaItems))
+          async function processMediaBatch(batchItems, allowExistingItems) {
+            if (!Array.isArray(batchItems))
               throw new TypeError(
                 "Collection enumeration returned an invalid media list.",
               );
@@ -7760,7 +7816,7 @@
               validCurrent.length !== current.length
             )
               photosArrRef.current = validCurrent;
-            mediaItems = mediaItems
+            batchItems = batchItems
               .filter((media) => {
                 if (isUsableMediaRecord(media)) return !0;
                 console.warn(
@@ -7769,12 +7825,12 @@
                 return !1;
               })
               .filter(
-                (media) => allowExisting || !photosArrRef.current.find((existingMedia) => existingMedia.id === media.id),
+                (media) => allowExistingItems || !photosArrRef.current.find((existingMedia) => existingMedia.id === media.id),
               );
-            allowExisting || ((totalMediaFoundRef.current += mediaItems.length), appendPhotos(mediaItems));
+            allowExistingItems || ((totalMediaFoundRef.current += batchItems.length), appendPhotos(batchItems));
             const activeDownloads = [];
             try {
-              for (const media of mediaItems) {
+              for (const media of batchItems) {
                 if (isStopManuallyRef.current) break;
                 const downloadPromise = downloadMediaWithRetries(media).then(() => {
                   activeDownloads.splice(activeDownloads.indexOf(downloadPromise), 1);
@@ -7788,41 +7844,41 @@
                 return {
                   paused: !0,
                   error,
-                  pendingItems: mediaItems.filter((item) => "waiting" === item.status),
+                  pendingItems: batchItems.filter((item) => "waiting" === item.status),
                 };
               throw error;
             }
           }
           async function resumePaused() {
-            const state = paused.current;
-            if (!state) return;
-            if (state.resumeAt && Date.now() < state.resumeAt) return !1;
-            paused.current = null;
-            if ("enumeration" === state.kind)
-              return startFetchAndDownload(state.nextParams, state.resumeCursor);
-            const result = await processMediaBatch(state.items, !0);
-            if (result?.paused) {
-              paused.current = createPausedDownload(result.error, {
-                ...state,
-                items: result.pendingItems,
+            const pausedState = pausedDownloadRef.current;
+            if (!pausedState) return;
+            if (pausedState.resumeAt && Date.now() < pausedState.resumeAt) return !1;
+            pausedDownloadRef.current = null;
+            if ("enumeration" === pausedState.kind)
+              return startFetchAndDownload(pausedState.nextParams, pausedState.resumeCursor);
+            const batchResult = await processMediaBatch(pausedState.items, !0);
+            if (batchResult?.paused) {
+              pausedDownloadRef.current = createPausedDownload(batchResult.error, {
+                ...pausedState,
+                items: batchResult.pendingItems,
               });
               return;
             }
-            if (state.ifHaveMore) {
-              if ((state.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current))
+            if (pausedState.ifHaveMore) {
+              if ((pausedState.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current))
                 return;
-              return startFetchAndDownload(state.nextParams);
+              return startFetchAndDownload(pausedState.nextParams);
             }
             (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
           }
           function getPauseState() {
-            return paused.current;
+            return pausedDownloadRef.current;
           }
           function resetSkipped() {
-            skipped.current = [];
+            skippedErrorsRef.current = [];
           }
           function getSkipped() {
-            return skipped.current.slice();
+            return skippedErrorsRef.current.slice();
           }
           return {
             startFetchAndDownload: startFetchAndDownload,
@@ -8242,7 +8298,7 @@
                 (console.error(error),
                   (isStopManuallyRef.current = !1),
                   setStep(BulkDownloadStep.DONE),
-                  Oe(modalApi, error));
+                  showApiRequestErrorModal(modalApi, error));
               });
           }
           function startDownload(resumeCursor) {
@@ -10820,48 +10876,60 @@
           }
           return state;
         }
-        function Po() {
-          const n = t.useContext(window.___xf(No)),
-            { downloadProfileTaggedQuery: r } = Mo(),
-            { downloadProfileReelsQuery: i } = ko(),
+        function createInstagramCollectionQueryAdapter() {
+          const routeContext = t.useContext(window.___xf(No)),
+            { downloadProfileTaggedQuery: fetchTaggedProfilePage } = Mo(),
+            { downloadProfileReelsQuery: fetchProfileReelsPage } = ko(),
             {
-              downloadProfileAllCollection: o,
-              downloadUsersOwnSavedQuery: a,
-              downloadUsersOwnCollectionQuery: s,
+              downloadProfileAllCollection: fetchProfileSavedMedia,
+              downloadUsersOwnSavedQuery: fetchUserSavedPosts,
+              downloadUsersOwnCollectionQuery: fetchSavedCollectionMedia,
             } = Io(),
-            { downloadProfilePostsQuery: l } = Do(),
-            { downloadHashTagPost: c } = Fo();
-          function u() {
-            const t = e.get(n, "rootView.props.page_logging.name"),
-              r = e.get(n, "params", {});
-            if ("KeywordSearchExplorePage" === t)
+            { downloadProfilePostsQuery: fetchProfilePostsPage } = Do(),
+            { downloadHashTagPost: fetchHashtagPostsPage } = Fo();
+          function getCollectionIdAndFolderNameByRoute() {
+            const routeName = e.get(
+                routeContext,
+                "rootView.props.page_logging.name",
+              ),
+              routeParams = e.get(routeContext, "params", {});
+            if ("KeywordSearchExplorePage" === routeName)
               return {
-                collectionId: sanitizeFolderName(r.q),
-                folderName: sanitizeFolderName(r.q),
+                collectionId: sanitizeFolderName(routeParams.q),
+                folderName: sanitizeFolderName(routeParams.q),
               };
-            if ("SavedCollectionPage" === t) {
-              if (!r.collection_id && "all-posts" === r.slug)
+            if ("SavedCollectionPage" === routeName) {
+              if (!routeParams.collection_id && "all-posts" === routeParams.slug)
                 return { collectionId: "", folderName: "" };
-              if (r.collection_id)
+              if (routeParams.collection_id)
                 return {
-                  collectionId: r.collection_id + `_${r.slug}`,
+                  collectionId:
+                    routeParams.collection_id + `_${routeParams.slug}`,
                   folderName: "",
                 };
             }
-            if ("profilePage" === t) {
-              const t = e.get(n, "params.username", ""),
-                i = e.get(n, "rootView.props.id", "");
-              if (i)
-                return "saved" === r.tab
+            if ("profilePage" === routeName) {
+              const username = e.get(routeContext, "params.username", ""),
+                profileId = e.get(routeContext, "rootView.props.id", "");
+              if (profileId)
+                return "saved" === routeParams.tab
                   ? { collectionId: "", folderName: "" }
-                  : { collectionId: i + `_${r.tab ?? "posts"}`, folderName: t };
+                  : {
+                      collectionId:
+                        profileId + `_${routeParams.tab ?? "posts"}`,
+                      folderName: username,
+                    };
             }
             return { collectionId: "", folderName: "" };
           }
-          async function fetchBoth(t, username, id) {
-            const resume = readProfileBothResume(t.resumeCursor),
+          async function fetchCombinedProfileTimeline(
+            queryOptions,
+            username,
+            id,
+          ) {
+            const resume = readProfileBothResume(queryOptions.resumeCursor),
               state =
-                t.nextParams ||
+                queryOptions.nextParams ||
                 (resume
                   ? {
                       postsCursor: resume.posts,
@@ -10884,16 +10952,16 @@
               reelsCursor = state.reelsCursor ?? resume?.reels;
             if (!postsDone) {
               source = "posts";
-              page = await l({
-                ...t,
+              page = await fetchProfilePostsPage({
+                ...queryOptions,
                 nextParams: postsNextParams,
                 resumeCursor: postsNextParams ? void 0 : postsCursor,
                 extractData: { username, id },
               });
             } else if (!reelsDone) {
               source = "reels";
-              page = await i({
-                ...t,
+              page = await fetchProfileReelsPage({
+                ...queryOptions,
                 nextParams: reelsNextParams,
                 resumeCursor: reelsNextParams ? void 0 : reelsCursor,
                 extractData: { username, id },
@@ -10959,47 +11027,79 @@
               needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone: nextPostsDone, reelsDone: nextReelsDone, seen: [...seen] })}`,
             };
           }
-          async function d(t) {
-            const u = e.get(n, "rootView.props.page_logging.name"),
-              d = e.get(n, "params", {});
-            if ("KeywordSearchExplorePage" === u)
-              return c({ ...t, extractData: { tag: d.q } });
-            if ("SavedCollectionPage" === u) {
-              if (!d.collection_id && "all-posts" === d.slug) return a(t);
-              if (d.collection_id)
-                return s({ ...t, extractData: { id: d.collection_id } });
+          async function fetchQueryForDownloadWholeAlbum(queryOptions) {
+            const routeName = e.get(
+                routeContext,
+                "rootView.props.page_logging.name",
+              ),
+              routeParams = e.get(routeContext, "params", {});
+            if ("KeywordSearchExplorePage" === routeName)
+              return fetchHashtagPostsPage({
+                ...queryOptions,
+                extractData: { tag: routeParams.q },
+              });
+            if ("SavedCollectionPage" === routeName) {
+              if (!routeParams.collection_id && "all-posts" === routeParams.slug)
+                return fetchUserSavedPosts(queryOptions);
+              if (routeParams.collection_id)
+                return fetchSavedCollectionMedia({
+                  ...queryOptions,
+                  extractData: { id: routeParams.collection_id },
+                });
             }
-            if ("profilePage" === u) {
-              const a = e.get(n, "rootView.props.id", ""),
-                s = e.get(n, "params.username", "");
-              if (a) {
-                if ("tagged" === d.tab)
-                  return r({ ...t, extractData: { username: s, id: a } });
-                if ("saved" === d.tab) return o(t);
-                if ("both" === t.contentSelection) return fetchBoth(t, s, a);
+            if ("profilePage" === routeName) {
+              const profileId = e.get(
+                  routeContext,
+                  "rootView.props.id",
+                  "",
+                ),
+                username = e.get(routeContext, "params.username", "");
+              if (profileId) {
+                if ("tagged" === routeParams.tab)
+                  return fetchTaggedProfilePage({
+                    ...queryOptions,
+                    extractData: { username: username, id: profileId },
+                  });
+                if ("saved" === routeParams.tab)
+                  return fetchProfileSavedMedia(queryOptions);
+                if ("both" === queryOptions.contentSelection)
+                  return fetchCombinedProfileTimeline(
+                    queryOptions,
+                    username,
+                    profileId,
+                  );
                 if (
-                  "reels" === t.contentSelection ||
-                  (!t.contentSelection && "reels" === d.tab)
+                  "reels" === queryOptions.contentSelection ||
+                  (!queryOptions.contentSelection &&
+                    "reels" === routeParams.tab)
                 )
-                  return i({ ...t, extractData: { username: s, id: a } });
+                  return fetchProfileReelsPage({
+                    ...queryOptions,
+                    extractData: { username: username, id: profileId },
+                  });
                 if (
-                  "posts" === t.contentSelection ||
-                  (!t.contentSelection && !d.tab)
+                  "posts" === queryOptions.contentSelection ||
+                  (!queryOptions.contentSelection && !routeParams.tab)
                 )
-                  return l({ ...t, extractData: { username: s, id: a } });
+                  return fetchProfilePostsPage({
+                    ...queryOptions,
+                    extractData: { username: username, id: profileId },
+                  });
               }
             }
             return (
               console.error("no router handle found", {
-                routeName: u,
-                params: d,
+                routeName: routeName,
+                params: routeParams,
               }),
               { ifHaveMore: !1, items: [], nextParams: !1 }
             );
           }
           return {
-            fetchQueryForDownloadWholeAlbum: d,
-            getCollectionIdAndFolderNameByRoute: u,
+            fetchQueryForDownloadWholeAlbum:
+              fetchQueryForDownloadWholeAlbum,
+            getCollectionIdAndFolderNameByRoute:
+              getCollectionIdAndFolderNameByRoute,
           };
         }
         function Ro() {
@@ -11101,7 +11201,7 @@
             {
               fetchQueryForDownloadWholeAlbum: m,
               getCollectionIdAndFolderNameByRoute: v,
-            } = Po(),
+            } = createInstagramCollectionQueryAdapter(),
             y = t.useMemo(
               () =>
                 "profilePage" === e.get(o, "rootView.props.page_logging.name"),

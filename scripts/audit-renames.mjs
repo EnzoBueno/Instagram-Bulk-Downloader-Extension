@@ -24,10 +24,14 @@ const OMITTED_AST_KEYS = new Set([
   "tokens",
 ]);
 
-function isSourceFile(filePath) {
+function isJavaScriptPath(filePath) {
+  return /\.(?:c|m)?js$/i.test(filePath.replaceAll("\\", "/"));
+}
+
+function isDefaultSourceFile(filePath) {
   const normalizedPath = filePath.replaceAll("\\", "/");
   return (
-    /\.(?:c|m)?js$/i.test(normalizedPath) &&
+    isJavaScriptPath(normalizedPath) &&
     !IGNORED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix)) &&
     !IGNORED_FILES.has(normalizedPath)
   );
@@ -49,10 +53,16 @@ function listGitPaths(cwd, args) {
 
 function collectNodePaths(root) {
   const nodePaths = new Map();
+  const nodeLocationsByPath = new Map();
   const visit = (node, nodePath) => {
     if (!node || typeof node !== "object" || typeof node.type !== "string")
       return;
     nodePaths.set(node, nodePath);
+    if (node.loc)
+      nodeLocationsByPath.set(
+        nodePath,
+        `${node.loc.start.line}:${node.loc.start.column}`,
+      );
     for (const [key, value] of Object.entries(node)) {
       if (OMITTED_AST_KEYS.has(key)) continue;
       if (Array.isArray(value)) {
@@ -63,7 +73,7 @@ function collectNodePaths(root) {
     }
   };
   visit(root, "Program");
-  return nodePaths;
+  return { nodeLocationsByPath, nodePaths };
 }
 
 function analyzeSource(source, filePath) {
@@ -102,7 +112,7 @@ function analyzeSource(source, filePath) {
     }
   }
 
-  const nodePaths = collectNodePaths(ast);
+  const { nodeLocationsByPath, nodePaths } = collectNodePaths(ast);
   let scopeManager;
   try {
     scopeManager = eslintScope.analyze(ast, {
@@ -193,6 +203,7 @@ function analyzeSource(source, filePath) {
     bindingLocationPaths,
     bindingPaths,
     bindingLocations,
+    nodeLocationsByPath,
     unresolvedReferences: unresolvedReferences
       .filter((reference) => reference.path)
       .sort((left, right) => left.path.localeCompare(right.path)),
@@ -262,8 +273,14 @@ function compareAnalyses(before, after, filePath) {
 
   const difference = firstDifference(before.ast, after.ast);
   if (difference) {
+    let astPath = difference.path.replace(/\.(\d+)(?=\.|$)/g, "[$1]");
+    let sourceLocation = after.nodeLocationsByPath.get(astPath);
+    while (!sourceLocation && astPath.includes(".")) {
+      astPath = astPath.slice(0, astPath.lastIndexOf("."));
+      sourceLocation = after.nodeLocationsByPath.get(astPath);
+    }
     diagnostics.push(
-      `${filePath}: structural equivalence failed at ${displayPath(difference.path)} (baseline ${display(difference.before)}; working tree ${display(difference.after)})`,
+      `${filePath}: structural equivalence failed${sourceLocation ? ` near line ${sourceLocation}` : ""} at ${displayPath(difference.path)} (baseline ${display(difference.before)}; working tree ${display(difference.after)})`,
     );
   }
   return diagnostics;
@@ -314,12 +331,14 @@ export function runAudit({ cwd = process.cwd(), baseRef = "HEAD", files = [] } =
   );
   const requestedPaths = files.length
     ? files.map((filePath) => filePath.replaceAll("\\", "/"))
-    : [...new Set([...baselinePaths, ...workingPaths])].filter(isSourceFile);
+    : [...new Set([...baselinePaths, ...workingPaths])].filter(
+        isDefaultSourceFile,
+      );
 
   const diagnostics = [];
   let checked = 0;
   for (const filePath of requestedPaths) {
-    if (!isSourceFile(filePath)) {
+    if (!isJavaScriptPath(filePath)) {
       diagnostics.push(`${filePath}: not an audited JavaScript source path`);
       continue;
     }

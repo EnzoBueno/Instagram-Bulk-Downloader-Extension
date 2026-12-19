@@ -21,10 +21,11 @@ function createAuditFixture(
   execFileSync("git", ["-C", cwd, "config", "user.name", "Audit Test"]);
   execFileSync("git", ["-C", cwd, "config", "user.email", "audit@example.test"]);
   execFileSync("git", ["-C", cwd, "config", "core.autocrlf", "false"]);
-  mkdirSync(path.join(cwd, "src"));
-  const sourcePath = path.join(cwd, "src", fileName);
+  const relativePath = fileName.includes("/") ? fileName : `src/${fileName}`;
+  const sourcePath = path.join(cwd, relativePath);
+  mkdirSync(path.dirname(sourcePath), { recursive: true });
   writeFileSync(sourcePath, baselineSource);
-  execFileSync("git", ["-C", cwd, "add", `src/${fileName}`]);
+  execFileSync("git", ["-C", cwd, "add", relativePath]);
   execFileSync("git", ["-C", cwd, "commit", "-qm", "baseline"]);
   writeFileSync(sourcePath, workingSource);
   return cwd;
@@ -59,6 +60,19 @@ test("parses module source files used by extension entry points", (t) => {
   const result = runAudit(cwd, "src/sample.mjs");
 
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("explicit paths can include generated first-party bundle files", (t) => {
+  const cwd = createAuditFixture(
+    t,
+    "const originalName = 3;\nglobalThis.result = originalName;\n",
+    "const reconstructedName = 3;\nglobalThis.result = reconstructedName;\n",
+    "assets/sample.js",
+  );
+  const result = runAudit(cwd, "assets/sample.js");
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /audit passed: 1 file/);
 });
 
 test("rejects a missed reference after a declaration rename", (t) => {

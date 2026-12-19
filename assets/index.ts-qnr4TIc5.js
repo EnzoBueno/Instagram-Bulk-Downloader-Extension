@@ -2088,8 +2088,12 @@ function registerDownloadFileByUriHandler(messagingClient) {
     });
   });
 }
-const jt = { type: "array", items: {}, default: [] },
-  Rt = {
+const downloadedFilesIdBucketSchema = {
+    type: "array",
+    items: {},
+    default: [],
+  },
+  resumeCursorBucketSchema = {
     type: "array",
     items: {
       type: "object",
@@ -2103,44 +2107,73 @@ const jt = { type: "array", items: {}, default: [] },
     },
     default: [],
   },
-  Ut = { resumeCursor: Rt, downloadedFilesId: jt },
-  { updateBucket: te, getBucket: Te } = ae(Ut);
-function qt() {
-  const a = new Ot(q, Nt());
-  (registerDownloadFileByUriHandler(a),
-    a.on("visitPricing", async () => {
+  downloadStorageBucketSchemas = {
+    resumeCursor: resumeCursorBucketSchema,
+    downloadedFilesId: downloadedFilesIdBucketSchema,
+  },
+  {
+    updateBucket: updateStorageBucket,
+    getBucket: getStorageBucket,
+  } = ae(downloadStorageBucketSchemas);
+function registerDownloadStorageHandlers() {
+  const messagingClient = new Ot(q, Nt());
+  (registerDownloadFileByUriHandler(messagingClient),
+    messagingClient.on("visitPricing", async () => {
       w("visitPricingPage");
     }),
-    a.on("clearDownloadedFilesId", () => {
-      te("downloadedFilesId", () => []);
+    messagingClient.on("clearDownloadedFilesId", () => {
+      updateStorageBucket("downloadedFilesId", () => []);
     }),
-    a.on("getDownloadedFilesId", () => Te("downloadedFilesId")),
-    a.on("appendDownloadedFilesId", (e) => {
-      te("downloadedFilesId", (t) => (t.length > 3e5 ? [] : (t.push(...e), t)));
+    messagingClient.on("getDownloadedFilesId", () =>
+      getStorageBucket("downloadedFilesId"),
+    ),
+    messagingClient.on("appendDownloadedFilesId", (downloadedFileIds) => {
+      updateStorageBucket("downloadedFilesId", (storedFileIds) =>
+        storedFileIds.length > 3e5
+          ? []
+          : (storedFileIds.push(...downloadedFileIds), storedFileIds),
+      );
     }),
-    a.on("setResumeCursor", async (e) => {
-      e.collectionToken &&
-        (await te("resumeCursor", (t) => {
-          const r = t.findIndex((u) => u.collectionToken === e.collectionToken),
-            s = Pt(),
-            n = { ...e, lastUpdateAt: s };
-          return (~r ? (t[r] = n) : t.push(n), t);
+    messagingClient.on("setResumeCursor", async (resumeRecord) => {
+      resumeRecord.collectionToken &&
+        (await updateStorageBucket("resumeCursor", (storedCursors) => {
+          const matchingCursorIndex = storedCursors.findIndex(
+              (storedCursor) =>
+                storedCursor.collectionToken === resumeRecord.collectionToken,
+            ),
+            updatedAtSeconds = Pt(),
+            cursorToPersist = {
+              ...resumeRecord,
+              lastUpdateAt: updatedAtSeconds,
+            };
+          return (
+            ~matchingCursorIndex
+              ? (storedCursors[matchingCursorIndex] = cursorToPersist)
+              : storedCursors.push(cursorToPersist),
+            storedCursors
+          );
         }));
     }),
-    a.on(
+    messagingClient.on(
       "getResumeCursor",
-      (e) =>
-        new Promise(async (t) => {
-          const s = (await Te("resumeCursor")).find(
-            (n) => n.collectionToken === e,
+      (collectionToken) =>
+        new Promise(async (resolveCursor) => {
+          const matchingCursor = (await getStorageBucket("resumeCursor")).find(
+            (resumeRecord) =>
+              resumeRecord.collectionToken === collectionToken,
           );
-          t(s ?? null);
+          resolveCursor(matchingCursor ?? null);
         }),
     ),
-    a.on("removeResumeCursor", async (e) => {
-      await te("resumeCursor", (t) => {
-        const r = t.findIndex((s) => s.collectionToken === e);
-        return (~r && t.splice(r, 1), t);
+    messagingClient.on("removeResumeCursor", async (collectionToken) => {
+      await updateStorageBucket("resumeCursor", (storedCursors) => {
+        const matchingCursorIndex = storedCursors.findIndex(
+          (resumeRecord) => resumeRecord.collectionToken === collectionToken,
+        );
+        return (
+          ~matchingCursorIndex && storedCursors.splice(matchingCursorIndex, 1),
+          storedCursors
+        );
       });
     }));
 }
@@ -2148,7 +2181,7 @@ function Nt() {
   return !("update_url" in chrome.runtime.getManifest());
 }
 yt(N);
-qt();
+registerDownloadStorageHandlers();
 at({ hostMatch: N, extensionId: q, extensionName: xe });
 At({ projectId: q, callbackExtId: chrome.runtime.id, hostMatch: N });
 bt({

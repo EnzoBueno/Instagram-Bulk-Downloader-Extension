@@ -33,6 +33,7 @@ function createPipelineHarness({
   fetchQuery,
   isStopManually = false,
   isUseQuantityControl = false,
+  pathname = "/synthetic/",
 } = {}) {
   const contexts = new Map();
   const events = [];
@@ -97,7 +98,7 @@ function createPipelineHarness({
       location: {
         href: "https://instagram.example.test/synthetic/",
         origin: "https://instagram.example.test",
-        pathname: "/synthetic/",
+        pathname,
       },
     },
     __esuitLogRequestFailure() {},
@@ -573,6 +574,174 @@ test("non-rate-limit media failures retry three times and enter the skipped summ
     1,
   );
   assert.deepEqual(harness.delays, [500, 1000]);
+  assert.equal(
+    harness.events.filter((event) => event[0] === "scan-complete").at(-1)[1],
+    true,
+  );
+  assert.equal(
+    harness.events.filter((event) => event[0] === "resume-removed").length,
+    1,
+  );
+  assert.equal(skipped[0].errorMessage, "synthetic media failure");
+  assert.equal(skipped[0].errorCategory, "synthetic");
+  assert.equal(skipped[0].operation, "individual_media_download");
+  assert.equal(
+    skipped[0].postUrl,
+    "https://www.instagram.com/p/code-failed/",
+  );
+});
+
+test("collection enumeration retries transient failures twice before succeeding", async () => {
+  let attempts = 0;
+  const harness = createPipelineHarness({
+    fetchQuery: async () => {
+      attempts += 1;
+      if (attempts < 3) throw new Error("temporary enumeration failure");
+      return { items: [], ifHaveMore: false, nextParams: null };
+    },
+  });
+
+  await harness.pipeline.startFetchAndDownload(null);
+
+  assert.equal(attempts, 3);
+  assert.deepEqual(harness.delays, [500, 1000]);
+  assert.equal(
+    harness.events.filter((event) => event[0] === "scan-complete").at(-1)[1],
+    true,
+  );
+});
+
+test("collection enumeration propagates a transient error after three total attempts", async () => {
+  let attempts = 0;
+  const harness = createPipelineHarness({
+    fetchQuery: async () => {
+      attempts += 1;
+      throw new Error("persistent enumeration failure");
+    },
+  });
+
+  await assert.rejects(
+    harness.pipeline.startFetchAndDownload(null),
+    /persistent enumeration failure/,
+  );
+
+  assert.equal(attempts, 3);
+  assert.deepEqual(harness.delays, [500, 1000]);
+  assert.deepEqual(harness.fetchingStates, [true, false]);
+  assert.equal(
+    harness.events.some((event) => event[0] === "resume-removed"),
+    false,
+  );
+  assert.equal(
+    harness.events.some((event) => event[0] === "scan-complete"),
+    false,
+  );
+});
+
+test("GraphQL schema enumeration errors terminate without retrying", async () => {
+  let attempts = 0;
+  const schemaError = {
+    message: "GraphQL validation failed",
+    graphqlSchema: true,
+  };
+  const harness = createPipelineHarness({
+    fetchQuery: async () => {
+      attempts += 1;
+      throw schemaError;
+    },
+  });
+
+  await assert.rejects(
+    harness.pipeline.startFetchAndDownload(null),
+    (error) => error === schemaError,
+  );
+
+  assert.equal(attempts, 1);
+  assert.deepEqual(harness.delays, []);
+  assert.deepEqual(harness.fetchingStates, [true, false]);
+  assert.equal(
+    harness.events.some((event) => event[0] === "resume-removed"),
+    false,
+  );
+});
+
+test("enumeration authentication pauses retain the existing boolean continuation defect", async () => {
+  const queries = [];
+  const harness = createPipelineHarness({
+    fetchQuery: async (query) => {
+      queries.push(query);
+      if (queries.length === 1) {
+        const error = new Error("authentication required");
+        error.status = 401;
+        throw error;
+      }
+      return { items: [], ifHaveMore: false, nextParams: null };
+    },
+    pathname: "/saved/collection/",
+  });
+
+  await harness.pipeline.startFetchAndDownload(
+    { maxId: "page-two" },
+    "saved-cursor",
+  );
+  const pausedState = harness.pipeline.getPauseState();
+
+  assert.equal(pausedState.kind, "enumeration");
+  assert.equal(pausedState.error.status, 401);
+  assert.equal(pausedState.nextParams, true);
+  assert.equal(pausedState.resumeCursor, "saved-cursor");
+
+  await harness.pipeline.resumePaused();
+
+  assert.equal(queries.length, 2);
+  assert.equal(queries[1].nextParams, true);
+  assert.equal(queries[1].resumeCursor, "saved-cursor");
+});
+
+test("authentication during media download pauses without retry and resumes pending items", async () => {
+  let mediaAttempts = 0;
+  const harness = createPipelineHarness({
+    concurrentDownloads: 1,
+    fetchQuery: async () => ({
+      items: [media("auth-paused"), media("waiting")],
+      ifHaveMore: false,
+      nextParams: null,
+    }),
+    downloadMedia: async (item, state) => {
+      mediaAttempts += 1;
+      if (item.id === "auth-paused" && mediaAttempts === 1) {
+        const error = new Error("checkpoint_required");
+        error.status = 403;
+        throw error;
+      }
+      item.status = "done";
+      state.lifecycle.setPhotoStatus(item.id, "done");
+      state.lifecycle.increaseProcessedCount();
+    },
+  });
+
+  await harness.pipeline.startFetchAndDownload(null);
+  const pausedState = harness.pipeline.getPauseState();
+
+  assert.equal(pausedState.kind, "media");
+  assert.equal(pausedState.error.status, 403);
+  assert.deepEqual(
+    pausedState.items.map((item) => item.id),
+    ["auth-paused", "waiting"],
+  );
+  assert.deepEqual(harness.delays, []);
+
+  await harness.pipeline.resumePaused();
+
+  assert.equal(harness.pipeline.getPauseState(), null);
+  assert.deepEqual(
+    harness.photos.map((item) => item.status),
+    ["done", "done"],
+  );
+  assert.equal(
+    harness.events.filter((event) => event[0] === "scan-complete").at(-1)[1],
+    true,
+  );
 });
 
 test("bulk item processing honors history and media filters before generating files", async () => {

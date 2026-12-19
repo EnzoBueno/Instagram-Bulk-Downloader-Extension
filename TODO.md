@@ -35,3 +35,12 @@ Important defects discovered:
 - Individual download loading state not cleared after errors. The download interface can become stuck.
 - Failed downloads consume filename indexes. Sequential filenames may contain gaps.
 - Request-delay indicator inconsistency. Cosmetic progress display issue.
+
+Redesign the resume mechanism around three independent forms of state:
+- Enumeration state (Which pages have been fetched and where to continue fetching)
+- Download state (Which discovered media are pending, completed, skipped or failed)
+- Persistent checkpoint (Enough information to recover both states after closing Chrome or reloading Instagram)
+
+A durable checkpoint should not advance beyond a batch unless its remaining work is either completed or safely persisted. Ideally, an unexpected interruption would cause some media to be reconsidered rather than silently omitted. Reliable duplicate detection would then prevent unnecessary repeated downloads.
+
+Also distinguish intentionally skipped media from unexpected download failures. A collection that finished with three failed files should still provide a useful recovery option for those three files, without requiring the user to enumerate the entire profile again.
