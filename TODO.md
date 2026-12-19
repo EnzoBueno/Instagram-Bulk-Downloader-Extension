@@ -28,7 +28,7 @@ Optional QoL improvements:
 - Improve handling of missing or invalid filename metadata.
 
 Important defects discovered:
-- Resume cursor advances before a batch finishes. Undownloaded media may be omitted after resuming.
+- **High priority — manually confirmed in Chrome during Phase 4C:** Resuming an interrupted profile download can silently omit multiple entire posts. The suspected cause is pagination checkpoints advancing before the corresponding download queue finishes. Defer correction until download orchestration and resume are extracted into independent modules.
 - Cancellation on the final page removes the cursor. An incomplete download may lose its recovery information.
 - Incorrect continuation parameters after HTTP 429. Resuming a paused download may fail.
 - Buffered download history without guaranteed persistence. Recently downloaded media may not be recorded.
