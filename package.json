@@ -1,0 +1,13 @@
+{
+  "name": "instagram-bulk-downloader-extension-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "audit": "node scripts/audit-renames.mjs"
+  },
+  "devDependencies": {
+    "eslint-scope": "^8.4.0",
+    "espree": "^10.4.0"
+  }
+}

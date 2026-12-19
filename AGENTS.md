@@ -21,6 +21,8 @@ Maintain and gradually reconstruct the existing Chrome extension into a readable
 - Use mocked data for automated regression tests where possible.
 - Distinguish syntax validation from functional browser testing.
 - Report modified files, known limitations and remaining manual tests.
+- Run `npm test` for the Node-based regression suite. For identifier-only reconstruction, run `npm run audit -- --base <commit> [file ...]`; the audit defaults to `HEAD` and checks scope binding, newly unresolved references, and AST structure after binding identifiers are normalized.
+- Keep audit tooling independent of Chrome APIs and the browser runtime. It is a verification aid, not a bundler or proof of runtime equivalence; document parser/scope limitations in `ARCHITECTURE.md`.
 
 ## Git workflow
 
