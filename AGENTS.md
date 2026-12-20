@@ -17,6 +17,8 @@ Maintain and gradually reconstruct the existing Chrome extension into a readable
 
 ## Testing
 
+* Run `npm run build` to generate and validate the copy-only extension package in `dist/`. It cleans only that generated directory and leaves the current extension root untouched. `npm test` includes automated distribution-map, reference, and SHA-256 parity checks.
+
 - Validate JavaScript syntax after every modification.
 - Use mocked data for automated regression tests where possible.
 - Distinguish syntax validation from functional browser testing.
