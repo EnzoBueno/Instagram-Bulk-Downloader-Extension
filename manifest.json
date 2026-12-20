@@ -17,7 +17,7 @@
       "run_at": "document_end"
    } ],
    "default_locale": "en",
-   "description": "Local Instagram photo downloader without external backend services",
+   "description": "Instagram media downloader with ESUIT GraphQL configuration",
    "externally_connectable": {
       "matches": [ "https://www.instagram.com/*" ]
    },

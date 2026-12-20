@@ -52,3 +52,13 @@ Redesign the resume mechanism around three independent forms of state:
 A durable checkpoint should not advance beyond a batch unless its remaining work is either completed or safely persisted. Ideally, an unexpected interruption would cause some media to be reconsidered rather than silently omitted. Reliable duplicate detection would then prevent unnecessary repeated downloads.
 
 Also distinguish intentionally skipped media from unexpected download failures. A collection that finished with three failed files should still provide a useful recovery option for those three files, without requiring the user to enumerate the entire profile again.
+
+## Future architectural cleanup: legacy account infrastructure
+
+Defer production changes until account handling, feature access, and user settings have been independently reconstructed and can be tested behind stable interfaces. The current core download workflow must remain usable without ESUIT registration, login, or subscription.
+
+- Remove the recovered account/profile, login, subscription, payment, pricing, dashboard, and upgrade UI and handlers that are outside the intended product scope.
+- Reconstruct account transport and `customerDataV2` handling separately from project feature/plan/free-trial policy. Remove automatic subscription revalidation and feature-catalog requests only after confirming no download or settings path still depends on them.
+- Separate feature decisions from `app-3.0.0` user memo settings. Define account-free defaults for currently plan-checked options and preserve settings behavior, bulk/individual download behavior, history, and resume semantics.
+- Keep existing `customerDataV2`, `features`, `app-3.0.0`, `persistLocalStorage`, download-history, and resume-cursor data untouched. Do not clear, migrate, or rewrite existing browser storage as part of this cleanup; obsolete keys may remain unused.
+- Add synthetic mocked-runtime tests for empty, recent, stale, and forced-refresh legacy account states. Verify that account-free startup and downloads make no account-service requests and do not regress settings persistence or download/error behavior. Keep the GraphQL configuration retrieval needed for Instagram operations unchanged.

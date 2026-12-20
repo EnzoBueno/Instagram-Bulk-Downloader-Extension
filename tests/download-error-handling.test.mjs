@@ -81,7 +81,6 @@ function createGraphQLRetryHarness(requestImplementation) {
         { graphqlName: "SyntheticQuery" },
         {},
         true,
-        () => {},
         retryOptions,
       ),
   };

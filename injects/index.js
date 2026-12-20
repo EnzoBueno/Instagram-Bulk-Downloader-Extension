@@ -1653,14 +1653,17 @@
           Ye = "RelayEF",
           Xe = "__debug",
           Ke = "RouterUrl";
-        function Qe(e, t = []) {
-          return {
-            level: "error",
-            errorMessage: e,
-            tags: { scope: "graphql_load" },
-            extras: { pageLink: window.location.href },
-            context: t,
-          };
+        function reportGraphQLDiagnosticLocally(severity, code, graphqlName) {
+          const safeGraphQLName =
+            typeof graphqlName === "string" &&
+            /^[A-Za-z_][A-Za-z0-9_]*$/.test(graphqlName)
+              ? graphqlName
+              : "unknown";
+          const log = severity === "error" ? console.error : console.warn;
+          log("[ESUIT GraphQL configuration]", {
+            code,
+            graphqlName: safeGraphQLName,
+          });
         }
         const waitForRetryDelay = (delayMs) =>
           new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
@@ -1692,7 +1695,7 @@
           }
           return e;
         }
-        async function et(e, t, n) {
+        async function et(e, t) {
           const r = `${ze}${e}`;
           if (window[r]) return window[r];
           async function i(i) {
@@ -1714,20 +1717,14 @@
               let c = JSON.parse(l);
               const u = { ...c };
               return (
-                (c = await nt(c, t, n)),
+                (c = await nt(c, t)),
                 u.docId !== c.docId &&
                   (window.localStorage.getItem(`ssss_${u.docId}`) ||
-                    (n({
-                      level: "warning",
-                      errorMessage: "docId 发生变化",
-                      tags: { scope: "graphql_doc_id_change" },
-                      extras: {
-                        pageLink: window.location.href,
-                        graphqlName: e,
-                        oldDocId: u.docId,
-                        newDocId: c.docId,
-                      },
-                    }),
+                    (reportGraphQLDiagnosticLocally(
+                      "warn",
+                      "document-id-changed",
+                      e,
+                    ),
                     window.localStorage.setItem(`ssss_${u.docId}`, "1"))),
                 (window[r] = c),
                 c
@@ -1750,21 +1747,12 @@
               try {
                 return await i(Ve);
               } catch (a) {
-                if (
-                  (n(
-                    Qe("获取远程 GraphQL 配置信息失败", [
-                      [
-                        "errors",
-                        {
-                          errorString:
-                            a instanceof Error ? a.message : String(a),
-                          graphqlName: e,
-                        },
-                      ],
-                    ]),
-                  ),
-                  a instanceof Error)
-                ) {
+                reportGraphQLDiagnosticLocally(
+                  "error",
+                  "remote-config-unavailable",
+                  e,
+                );
+                if (a instanceof Error) {
                   if ("AbortError" === a.name)
                     throw new Error(
                       `Failed to connect to ${Ve}: Request timeout (exceeded ${He / 1e3}s)`,
@@ -1776,20 +1764,12 @@
                 }
                 throw new Error(`Failed to connect to ${Ve}: Unknown error`);
               }
-            if (
-              (n(
-                Qe("获取远程 GraphQL 配置信息失败", [
-                  [
-                    "errors",
-                    {
-                      errorString: o instanceof Error ? o.message : String(o),
-                      graphqlName: e,
-                    },
-                  ],
-                ]),
-              ),
-              o instanceof Error)
-            ) {
+            reportGraphQLDiagnosticLocally(
+              "error",
+              "remote-config-unavailable",
+              e,
+            );
+            if (o instanceof Error) {
               if ("AbortError" === o.name)
                 throw new Error(
                   `Failed to connect to ${Ue}: Request timeout (exceeded ${He / 1e3}s)`,
@@ -1809,7 +1789,7 @@
             if (void 0 !== t) return t;
           }
         }
-        async function nt(e, t, n) {
+        async function nt(e, t) {
           if (st(`${e.queryName}.graphql`)) {
             const t = at(`${e.queryName}.graphql`);
             if (t?.params?.id) return { ...e, docId: t.params.id };
@@ -1847,51 +1827,28 @@
               if (1 === r.length) {
                 if (!1 === i[0])
                   return (
-                    n(
-                      Qe("加载本地模块失败", [
-                        [
-                          "preloadConfig",
-                          {
-                            currentPreload: o,
-                            preload: e.preload,
-                            queryName: e.queryName,
-                          },
-                        ],
-                      ]),
+                    reportGraphQLDiagnosticLocally(
+                      "warn",
+                      "preload-module-unavailable",
+                      e.queryName,
                     ),
                     e
                   );
               } else if (!i.find((e) => !0 === e))
                 return (
-                  n(
-                    Qe("加载本地模块失败", [
-                      [
-                        "preloadConfig",
-                        {
-                          currentPreload: o,
-                          preload: e.preload,
-                          queryName: e.queryName,
-                        },
-                      ],
-                    ]),
+                  reportGraphQLDiagnosticLocally(
+                    "warn",
+                    "preload-module-unavailable",
+                    e.queryName,
                   ),
                   e
                 );
             } catch (i) {
-              const t = i instanceof Error ? i.message : String(i);
               return (
-                n(
-                  Qe("加载本地模块失败", [
-                    [
-                      "preloadConfig",
-                      {
-                        currentPreload: o,
-                        preload: e.preload,
-                        queryName: e.queryName,
-                      },
-                    ],
-                    ["errors", { errorString: t }],
-                  ]),
+                reportGraphQLDiagnosticLocally(
+                  "warn",
+                  "preload-module-unavailable",
+                  e.queryName,
                 ),
                 e
               );
@@ -1954,10 +1911,10 @@
           dt = "WebPixelRatio",
           ft = "XHRRequest",
           ht = "RelayGraphQLRequestUtils";
-        async function gt(e, t, n, r) {
+        async function gt(e, t, n) {
           const { graphqlName: i, afterArgs: o, skipLabelData: a = !1 } = e;
           try {
-            const e = await et(i, t, r);
+            const e = await et(i, t);
             let s = o(e.variables);
             (s.scale || (s.scale = window.___xf(dt).get()), (s = Ze(s, i)));
             const { docId: l } = e;
@@ -2089,7 +2046,6 @@
           requestOptions,
           routerDispatcher,
           isInstagramHost,
-          reportErrorToSentry,
           retryOptions = GRAPHQL_RETRY_OPTIONS,
         ) {
           const { maxRetries: retryLimit, retryDelay: baseDelayMs } =
@@ -2109,7 +2065,6 @@
                 requestOptions,
                 routerDispatcher,
                 isInstagramHost,
-                reportErrorToSentry,
               );
             } catch (requestError) {
               if (
@@ -2139,17 +2094,8 @@
         }
         const mt = "useCometRouterDispatcher";
         function vt(e) {
-          const { projectId: n } = e,
-            r = !!window.location.host.includes("instagram"),
-            i = window.___xf(mt)(),
-            o = t.useMemo(() => {
-              let e = !1;
-              return (
-                ~window.location.search.indexOf("debug") && (e = !0),
-                (e = !window[n] || !window[n].isProdMode),
-                new je(n, e)
-              );
-            }, [n]);
+          const r = !!window.location.host.includes("instagram"),
+            i = window.___xf(mt)();
           return {
             graphqlRequest: async function (
               requestOptions,
@@ -2159,9 +2105,6 @@
                 requestOptions,
                 i,
                 r,
-                (error) => {
-                  o.send("sentry", error);
-                },
                 retryOptions,
               );
             },
@@ -6573,213 +6516,6 @@
             ],
           });
         }
-        const Qn = {
-          projectId: "a",
-          chromeExtId: "b",
-          name: "c",
-          link: "d",
-          description: "e",
-          type: "f",
-          ytb: "g",
-          prices: "h",
-          plan: "i",
-          platform: "j",
-          price: "k",
-          id: "l",
-          period: "m",
-        };
-        function Jn(e) {
-          const t = Object.fromEntries(
-            Object.entries(Qn).map(([e, t]) => [t, e]),
-          );
-          return e.map((e) => {
-            let n = {};
-            for (let r in e) {
-              const i = t[r] || r;
-              Array.isArray(e[r])
-                ? (n[i] = e[r].map((e) => Jn([e])[0]))
-                : (n[i] = e[r]);
-            }
-            return n;
-          });
-        }
-        const Zn = "https://static-data.esuit.dev/index.json",
-          er = "https://stats.esuit.dev/index.json",
-          tr = "https://esuit.dev/";
-        let nr = [];
-        const rr = "mHxGWIqCotRcnLgFbr4YcdaZWDMHJlWu";
-        function ir(e) {
-          const {
-              extsProjectIdArr: i = [],
-              perRow: o = 3,
-              direction: a = "horizontal",
-              size: s = "normal",
-              avtarSize: l = 48,
-              withTitleBar: c = !0,
-            } = e,
-            [u, d] = t.useState({}),
-            [f, h] = t.useState([]),
-            g = t.useMemo(
-              () =>
-                i
-                  .map((e) => {
-                    const t = f.find((t) => t.projectId === e);
-                    if (t) {
-                      const n = u[e] ?? {};
-                      return { ...t, ...n };
-                    }
-                    return !1;
-                  })
-                  .filter((e) => !!e),
-              [i, u, f],
-            );
-          return (
-            t.useEffect(() => {
-              (Promise.all([ar(), or()]).then(([e, t]) => {
-                (d(e), h(t));
-              }),
-                sr(
-                  rr,
-                  "\n      .esuit-exts{\n        opacity: 0.6;\n        transition: opacity 300ms;\n      }\n      \n      .esuit-exts:hover,.esuit-ext:hover{\n        opacity: 1 !important\n      }\n    ",
-                ));
-            }, []),
-            r.jsxs("section", {
-              style: {
-                color: "inherit",
-                margin: (c ? "24px" : "0") + " auto 0 auto",
-              },
-              className: "esuit-exts",
-              children: [
-                c &&
-                  r.jsxs("div", {
-                    style: {
-                      fontSize: 14,
-                      opacity: 0.8,
-                      marginBottom: 8,
-                      display: "flex",
-                      flexDirection: "vertical" === a ? "column" : "row",
-                      gap: "vertical" === a ? 8 : 0,
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    },
-                    children: [
-                      r.jsx("div", { children: "Useful extensions for you" }),
-                      r.jsx("a", {
-                        href: tr,
-                        target: "_blank",
-                        style: { fontSize: 12, textDecoration: "none" },
-                        children: "Find more extensions",
-                      }),
-                    ],
-                  }),
-                r.jsx("div", {
-                  style: {
-                    display: "grid",
-                    gridTemplateColumns: `repeat(${o}, 1fr)`,
-                    gap: 12,
-                  },
-                  children: g.map((e) =>
-                    r.jsx(
-                      n.Tooltip,
-                      {
-                        title: r.jsxs("div", {
-                          children: [
-                            r.jsx("div", { children: e.description }),
-                            r.jsx("div", {
-                              style: {
-                                paddingTop: 8,
-                                paddingBottom: 4,
-                                textAlign: "center",
-                                fontSize: 16,
-                              },
-                              children: "Click it to install",
-                            }),
-                          ],
-                        }),
-                        children: r.jsxs("div", {
-                          className: "esuit-ext",
-                          style: {
-                            display: "flex",
-                            flexDirection: "vertical" === a ? "column" : "row",
-                            alignItems: "center",
-                            gap: 8,
-                            cursor: "pointer",
-                            minWidth: "normal" === s ? 330 : 180,
-                            paddingRight: "vertical" === a ? 0 : 16,
-                            opacity: 0.6,
-                            lineHeight: 1.4,
-                            textAlign: "center",
-                          },
-                          onClick: () => window.open(e.link, "_blank"),
-                          children: [
-                            r.jsx("img", {
-                              style: { width: l, height: l, display: "block" },
-                              src: `https://esuit.dev/extensions/${e.projectId}.png`,
-                              alt: "",
-                            }),
-                            r.jsxs("div", {
-                              children: [
-                                r.jsx("div", {
-                                  style: { fontSize: "normal" === s ? 16 : 14 },
-                                  children: e.name,
-                                }),
-                                r.jsxs("div", {
-                                  style: {
-                                    fontSize: 12,
-                                    display: "flex",
-                                    opacity: 0.6,
-                                    justifyContent:
-                                      "vertical" === a
-                                        ? "center"
-                                        : "flex-start",
-                                  },
-                                  children: [
-                                    r.jsxs("div", {
-                                      children: ["Users: ", e.users],
-                                    }),
-                                    r.jsxs("div", {
-                                      style: { marginLeft: 12 },
-                                      children: ["Rate: ", e.rating],
-                                    }),
-                                  ],
-                                }),
-                              ],
-                            }),
-                          ],
-                        }),
-                      },
-                      e.projectId,
-                    ),
-                  ),
-                }),
-              ],
-            })
-          );
-        }
-        async function or() {
-          if (nr.length > 0) return nr;
-          const e = await fetch(Zn).then((e) => e.json());
-          return ((nr = Jn(e)), nr);
-        }
-        function ar() {
-          return window[rr]
-            ? Promise.resolve(window[rr])
-            : new Promise((e) => {
-                fetch(er)
-                  .then((e) => e.json())
-                  .then((t) => {
-                    ((window[rr] = t.exts), e(t.exts));
-                  });
-              });
-        }
-        function sr(e, t) {
-          const n = document.getElementById(e);
-          if (n) n.innerText = t;
-          else {
-            const e = document.createElement("style");
-            ((e.innerHTML = t), document.head.appendChild(e));
-          }
-        }
         function lr(e) {
           const t = `${e.extLink}/reviews`;
           return r.jsxs("div", {
@@ -6822,13 +6558,6 @@
                   }),
                   r.jsxs("div", { children: [downloadCountRef.current, " photos"] }),
                   r.jsx(lr, { extLink: g }),
-                  r.jsx(ir, {
-                    perRow: 2,
-                    extsProjectIdArr: [
-                      "download-albums-for-facebook",
-                      "download-videos-for-facebook",
-                    ],
-                  }),
                   r.jsx(K, {}),
                 ],
               }),

@@ -139,6 +139,23 @@ The settings provider starts with app defaults and then receives `getUIMemoSetti
 - The asynchronous initial settings request has no error handler or loading guard. If it fails, defaults remain usable and a subsequent save can replace the existing stored object.
 - `getUIMemoSettings` awaits `getFeaturesDataByPlan` before reading settings, but does not use the returned value. A failure in that unrelated lookup can prevent preference retrieval.
 
+## Legacy account, subscription, and feature-access dependencies
+
+The recovered account subsystem is reachable, not dead code. The service-worker entry calls `At`, which registers account actions through `dt` and account message forwarding through `Dt`; it also starts `bt`, the feature-access manager. The popup mounts the shared customer provider and profile UI, and the options entry mounts the account/options interface. Login, subscription, and upgrade controls are therefore still present even though they are not required to use the core downloader.
+
+The current call paths couple these subsystems:
+
+1. The popup customer provider requests `getCustomerData` when mounted. The handler reads `customerDataV2` from local storage. With no `uid`, it returns no customer and does not start subscription revalidation.
+2. With a saved `uid`, `getCustomerData` dispatches `reFetchCustomerData` when `lastCheckAt` is more than 24 hours old. A user-requested refresh and the external login callback can also force revalidation. Revalidation requests the subscription service using a token derived from the saved UID and project ID, fetches ESUIT feature configuration, updates `customerDataV2`, and refreshes page feature data.
+3. `bt` installs a matching-Instagram-tab listener. On navigation it builds the page's feature state; this path calls `getCustomerData`. The same feature calculation is requested by `getUIMemoSettings`, which waits for `getFeaturesDataByPlan` before returning memo settings, and by feature-consumption handlers used during download flows.
+4. The injected settings provider calls `getUIMemoSettings` on mount. Its access adapter applies the page feature state to optional settings, including image format, filename rules, resume, skip-downloaded-file, and video merging. Bulk and video download actions also consume feature/free-trial state. Separately, the popup's legacy upgrade check requests `static-data.esuit.dev` for a stored non-premium customer, even when the subscription record is recent.
+
+These are distinct storage contracts: `customerDataV2` contains `uid`, email, payment and plan fields, subscription status, and its last-check timestamp; `features` contains feature enablement and trial counters; `app-3.0.0` contains user memo settings; and `persistLocalStorage` contains extension key/value preferences such as dismissed prompts. Do not treat account or feature state as memo settings, and do not clear or migrate any of these buckets as part of future account cleanup.
+
+Mocked runtime checks against the extracted worker handlers found no subscription or feature-catalog requests for empty storage across popup, matching-tab, settings, and download-feature paths. A stale legacy UID caused revalidation when those paths were invoked. A recent Free/Basic legacy customer avoided subscription revalidation but still caused the popup upgrade check to request feature-catalog data; a Premium customer did not. These checks used synthetic storage and mocked `fetch`, not a live service or browser profile.
+
+For reconstruction, isolate account transport and customer persistence from feature policy, and isolate both from `app-3.0.0` settings. Removing only account UI will not remove background revalidation: feature initialization and download feature-consumption paths can still invoke it. Removing or bypassing feature management can change optional setting limits, upgrade/free-trial prompts, and download-time behavior. Defer production changes until all three boundaries have independent mocked tests; preserve account-free core downloads and the existing memo-settings, download-history, and resume behavior.
+
 ## File management and media processing reconstruction
 
 The file pipeline starts in the page-world app bundle, [`injects/index.js`](./injects/index.js). `createBulkMediaDownloader`, individual-download actions, audio controls, and other post-level callers pass a normalized media object and the current saved settings to `generateAndSaveMedia`. The object keeps the existing Instagram fields such as `uri`, `thumbnail`, `id`, `authorName`, `isVideo`, and optional `audioUrl`, `hightestSource`, and `saveFolderPath`; video sources can include `uri`, `segmentBase`, and `codec`. This phase only renamed resolved identifiers. It did not change media fields, request algorithms, filename rules, settings, feature gates, or message contracts.
@@ -263,7 +280,9 @@ Keep the current production extension as the behavior baseline. Reconstruct in s
 | `src/background/messaging.js` | Runtime/external message routing and typed action contracts. |
 | `src/background/storage.js` | Versioned storage buckets and persisted state; retain existing keys such as `customerDataV2`, `features`, `persistLocalStorage`, `downloadedFilesId`, and `resumeCursor`. |
 | `src/background/downloads.js` | Chrome downloads, filenames, already-downloaded tracking, and resume-cursor operations. |
-| `src/background/account.js` | Subscription, feature access, and account-facing actions currently coupled to the shared SDK. |
+| `src/background/account.js` | Account login callbacks, customer records, subscription requests, and account-facing actions. Keep account transport separate from feature policy. |
+| `src/background/feature-access.js` | Project feature definitions, plan/limit/trial calculation, and the message boundary used by settings and download flows. |
+| `src/settings/memo-settings.js` | `app-3.0.0` settings defaults, persistence, and compatibility contract; no account or subscription requests. |
 | `src/content/entry.js` and `src/content/bridge.js` | Content-script bootstrap and the isolated/page-world message boundary. |
 | `src/content/instagram/module-adapter.js` | Instagram React/Relay discovery and compatibility wrappers, isolated from download logic. |
 | `src/content/instagram/media-discovery.js` | Post/reel/story selection and extraction of media URLs/metadata. |
