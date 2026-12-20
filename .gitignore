@@ -5,6 +5,8 @@ Desktop.ini
 
 # Development dependencies
 node_modules/
+**/node_modules/
+dist/
 
 # Logs and temporary files
 *.log
