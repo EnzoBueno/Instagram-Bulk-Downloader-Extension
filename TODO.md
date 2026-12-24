@@ -26,6 +26,7 @@ Optional QoL improvements:
 - Allow users to create, rename and delete custom presets through the interface.
 - Add descriptive tooltips to filename variables.
 - Improve handling of missing or invalid filename metadata.
+- Checking settings before each batch download requires an extra click, either add a hotkey to toggle show and hide, or make last choice persistent.
 
 Important defects discovered:
 - **High priority — manually confirmed in Chrome during Phase 4C:** Resuming an interrupted profile download can silently omit multiple entire posts. The suspected cause is pagination checkpoints advancing before the corresponding download queue finishes. Defer correction until download orchestration and resume are extracted into independent modules.

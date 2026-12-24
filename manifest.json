@@ -35,7 +35,7 @@
    "minimum_chrome_version": "103",
    "name": "Local Instagram Photo Downloader",
    "options_page": "src/pages/options/index.html",
-   "permissions": [ "scripting", "storage", "downloads", "downloads.ui", "declarativeNetRequest", "contextMenus" ],
+   "permissions": [ "scripting", "storage", "unlimitedStorage", "downloads", "downloads.ui", "declarativeNetRequest", "contextMenus" ],
    "version": "1.0.0",
    "version_name": "1.0.0",
    "web_accessible_resources": [ {

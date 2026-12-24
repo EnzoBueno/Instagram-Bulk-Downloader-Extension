@@ -968,30 +968,85 @@
         function pe() {
           return ge;
         }
+        function parseDownloadHistory(text, format) {
+          text = text.replace(/^\uFEFF/, "");
+          function parseExact(json) {
+            // Chrome 103 lacks JSON.parse reviver source text. Validate syntax
+            // first, then quote long integer tokens outside JSON strings.
+            const parsed = JSON.parse(json);
+            if (!/\d{16}|\d[.eE]/.test(json)) return parsed;
+            return JSON.parse(json.replace(
+              /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+              token => {
+                if (token.startsWith('"')) return token;
+                if (!/^\d+$/.test(token)) return "null";
+                return token.length >= 16 ? '"' + token + '"' : token;
+              },
+            ));
+          }
+          function readId(value) {
+            return typeof value === "string" || Number.isSafeInteger(value) ? String(value) : null;
+          }
+          if (format === "json") {
+            const data = parseExact(text);
+            if (!Array.isArray(data?.ids) || data.count !== data.ids.length)
+              throw new Error("Invalid history envelope");
+            return data.ids.map(readId);
+          }
+          const lines = text.split(/\r?\n/);
+          if (format !== "csv" || lines.shift() !== "id_json")
+            throw new Error("Invalid history header");
+          if (lines.at(-1) === "") lines.pop();
+          return lines.map((line) => {
+            if (!/^"(?:[^"]|"")*"$/.test(line)) throw new Error("Invalid CSV row");
+            return readId(parseExact(line.slice(1, -1).replace(/""/g, '"')));
+          });
+        }
         let pendingDownloadedFileIds = [];
         function useDownloadHistory() {
           const downloadedFileIdsRef = t.useRef([]),
+            knownIds = t.useRef(new Set()),
             throttledPersistDownloadedFileIds = t.useMemo(() => e.throttle(persistPendingDownloadedFileIds, 5e3), []);
-          function persistPendingDownloadedFileIds() {
-            (pe().send("appendDownloadedFilesId", pendingDownloadedFileIds), (pendingDownloadedFileIds = []));
+          async function persistPendingDownloadedFileIds() {
+            const batch = pendingDownloadedFileIds;
+            pendingDownloadedFileIds = [];
+            if (!batch.length) return;
+            try {
+              await pe().send("appendDownloadedFilesId", batch);
+            } catch {
+              pendingDownloadedFileIds = batch.concat(pendingDownloadedFileIds);
+              console.error("Download history write failed. Will retry on the next download.");
+            }
+          }
+          function rememberIds(ids) {
+            for (const id of ids) {
+              if (isFileIdDownloaded(id)) continue;
+              knownIds.current.add(String(id));
+              downloadedFileIdsRef.current.push(id);
+            }
           }
           function isFileIdDownloaded(mediaId) {
-            return downloadedFileIdsRef.current.includes(mediaId);
+            return knownIds.current.has(String(mediaId));
           }
           function appendDownloadedFile(mediaId) {
-            downloadedFileIdsRef.current.includes(mediaId) ||
-              pendingDownloadedFileIds.includes(mediaId) ||
-              (downloadedFileIdsRef.current.push(mediaId), pendingDownloadedFileIds.push(mediaId), throttledPersistDownloadedFileIds());
+            if (isFileIdDownloaded(mediaId)) return;
+            rememberIds([mediaId]);
+            pendingDownloadedFileIds.push(mediaId);
+            throttledPersistDownloadedFileIds();
           }
           return (
             t.useEffect(() => {
               pe()
                 .send("getDownloadedFilesId")
-                .then((storedIds) => {
-                  downloadedFileIdsRef.current = storedIds;
-                });
+                .then(rememberIds);
             }, []),
             {
+              rememberIds,
+              resetIds() {
+                knownIds.current.clear();
+                downloadedFileIdsRef.current = [];
+                pendingDownloadedFileIds = [];
+              },
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
               downloadedFilesId: downloadedFileIdsRef,
@@ -1005,15 +1060,19 @@
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
               downloadedFilesId: downloadedFileIdsRef,
+              rememberIds, resetIds,
             } = useDownloadHistory();
-          function clearDownloadedFilesIdCache() {
-            ((downloadedFileIdsRef.current = []), pe().send("clearDownloadedFilesId"), updateUI());
+          async function clearDownloadedFilesIdCache() {
+            await pe().send("clearDownloadedFilesId");
+            resetIds();
+            updateUI();
           }
           return r.jsx(DownloadHistoryContext.Provider, {
             value: {
               downloadedFilesId: downloadedFileIdsRef,
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
+              rememberIds,
               clearDownloadedFilesIdCache: clearDownloadedFilesIdCache,
             },
             children: providerProps.children,
@@ -1267,7 +1326,7 @@
               : errorMessage.includes("it was read from disk")
                 ? "The disk where the folder for storing images is located is either full or disconnected. Please check your disk."
                 : isGraphQLSchemaError(errorMessage)
-                  ? "Instagram rejected the GraphQL request because required variables or schema fields do not match. This is not a rate limit; reload Instagram and try again."
+                  ? "Instagram rejected the GraphQL request because required variables or schema fields do not match. This is not a rate limit. The query definition may need an update. Retry the affected collection after it is corrected."
                   : isInstagramRateLimitError(errorMessage)
                     ? "Due to excessive API requests, Instagram returned a rate limit. Please wait before trying again."
                     : errorMessage.includes("HTTP 500 HTTP_SERVER_ERROR")
@@ -1392,13 +1451,13 @@
           const errorMessage = getErrorMessage(error),
             buttonId = `id${Math.ceil(9999 * Math.random())}`;
           modalApi.error({
-            title: "Api Request Error",
+            title: error?.collectionFailure ? "Incomplete profile collection" : "Api Request Error",
             width: 530,
             content: r.jsxs("div", {
               children: [
                 r.jsx("code", {
                   style: { fontSize: 10 },
-                  children: getUserFacingErrorMessage(errorMessage),
+                  children: error?.collectionFailure ?? getUserFacingErrorMessage(errorMessage),
                 }),
                 r.jsxs("div", {
                   style: {
@@ -2078,7 +2137,7 @@
                         )
                       : new Error(String(requestError))),
                 isGraphQLSchemaError(lastError) ||
-                  isHttp429Error(lastError) ||
+                  isInstagramRateLimitError(lastError) ||
                   isAuthenticationRestriction(lastError) ||
                   retryIndex === retryLimit)
               )
@@ -6971,7 +7030,7 @@
             if (!collectionToken) return;
             if (resumeDownloadPayloadRef.current && resumeDownloadPayloadRef.current?.lastCursor === lastCursor) return;
             const previousResumeIndex = resumeDownloadPayloadRef.current?.lastIndex ?? 0;
-            messageClient.send("setResumeCursor", {
+            return messageClient.send("setResumeCursor", {
               collectionToken: collectionToken,
               lastCursor: lastCursor,
               lastIndex: downloadCountRef.current + previousResumeIndex,
@@ -7550,15 +7609,15 @@
                   );
                 if (
                   isGraphQLSchemaError(error) ||
-                  isHttp429Error(error) ||
+                  isInstagramRateLimitError(error) ||
                   isAuthenticationRestriction(error) ||
                   enumerationAttempt >= 3
                 ) {
                   await setIsFetchingNextPageRef(!1);
-                  if (isHttp429Error(error) || isAuthenticationRestriction(error)) {
+                  if (isInstagramRateLimitError(error) || isAuthenticationRestriction(error)) {
                     pausedDownloadRef.current = createPausedDownload(error, {
                       kind: "enumeration",
-                      nextParams: isSavedCollectionRoute,
+                      nextParams: isSavedCollectionRoute ? true : nextParams,
                       resumeCursor: resumeCursor,
                     });
                     return;
@@ -7567,12 +7626,10 @@
                 }
                 await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * enumerationAttempt));
               }
-            if (
-              (isUseQuantityControl && (pageResult = applyQuantityGuard(pageResult)),
-              await setIsFetchingNextPageRef(!1),
-              pageResult.needSavedCursor && updateResumeCursor(pageResult.needSavedCursor),
-              !0)
-            ) {
+            if (isUseQuantityControl) pageResult = applyQuantityGuard(pageResult);
+            await setIsFetchingNextPageRef(false);
+            if (pageResult.skippedDetails) skippedErrorsRef.current.push(...pageResult.skippedDetails);
+            {
               const batchResult = await processMediaBatch(pageResult.items);
               if (batchResult?.paused) {
                 pausedDownloadRef.current = createPausedDownload(batchResult.error, {
@@ -7581,11 +7638,14 @@
                   nextParams: pageResult.nextParams,
                   ifHaveMore: pageResult.ifHaveMore,
                   needSavedCursor: pageResult.needSavedCursor,
+                  incomplete: pageResult.incomplete,
                   skipWaiting: pageResult.skipWaiting,
                 });
                 return;
               }
             }
+            if (isStopManuallyRef.current) return;
+            if (pageResult.needSavedCursor) await updateResumeCursor(pageResult.needSavedCursor);
             if (pageResult.pauseError) {
               pausedDownloadRef.current = createPausedDownload(pageResult.pauseError, {
                 kind: "enumeration",
@@ -7597,7 +7657,14 @@
             if (pageResult.ifHaveMore) {
               if ((pageResult.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current)) return;
               await startFetchAndDownload(pageResult.nextParams);
-            } else (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
+            } else await finishEnumeration(pageResult);
+          }
+          async function finishEnumeration(page) {
+            if (page.incomplete)
+              throw Object.assign(new Error(page.incomplete), { collectionFailure: page.incomplete });
+            setScanComplete(true);
+            await waitForSeconds(2);
+            await removeResumeCursor();
           }
           async function downloadMediaWithRetries(media) {
             let mediaAttempt = 0;
@@ -7697,12 +7764,14 @@
               });
               return;
             }
+            if (isStopManuallyRef.current) return;
+            if (pausedState.needSavedCursor) await updateResumeCursor(pausedState.needSavedCursor);
             if (pausedState.ifHaveMore) {
               if ((pausedState.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current))
                 return;
               return startFetchAndDownload(pausedState.nextParams);
             }
-            (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
+            await finishEnumeration(pausedState);
           }
           function getPauseState() {
             return pausedDownloadRef.current;
@@ -7722,12 +7791,46 @@
           };
         }
         function Lr() {
-          const { clearDownloadedFilesIdCache: e, downloadedFilesId: i } =
+          const { clearDownloadedFilesIdCache: e, downloadedFilesId: i, rememberIds } =
               t.useContext(DownloadHistoryContext),
             { messageApi: o } = t.useContext(L),
             [loading, setLoading] = t.useState(!1);
-          function s() {
-            (e(), o.success("Cleanup successful."));
+          async function s() {
+            try {
+              await e();
+              o.success("Cleanup successful.");
+            } catch {
+              o.error("Could not clear download history.");
+            }
+          }
+          function chooseHistory() {
+            const picker = document.createElement("input");
+            picker.type = "file";
+            picker.accept = ".json,.csv";
+            picker.onchange = async () => {
+              const file = picker.files[0];
+              if (!file) return;
+              setLoading(true);
+              try {
+                const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+                const ids = parseDownloadHistory(text, file.name.split(".").pop().toLowerCase());
+                const result = await pe().send("importDownloadedFilesId", ids);
+                const { imported, duplicates, invalid, total } = result;
+                const report = `Imported ${imported}. Duplicates ${duplicates}. Invalid ${invalid}. Total stored ${total}.`;
+                if (!imported && !duplicates && invalid) return o.error(report, 10);
+                o.success(report, 10);
+                try {
+                  rememberIds(await pe().send("getDownloadedFilesId"));
+                } catch {
+                  o.warning("History saved. Reload to refresh downloaded IDs.");
+                }
+              } catch {
+                o.error("Import failed. Check the exported JSON or CSV file and available storage.");
+              } finally {
+                setLoading(false);
+              }
+            };
+            picker.click();
           }
           function csvCell(e) {
             const t = JSON.stringify(e);
@@ -7802,6 +7905,12 @@
                   children: "Export Download History",
                 }),
               }),
+              r.jsx(n.Button, {
+                size: "small",
+                disabled: loading,
+                onClick: chooseHistory,
+                children: "Import Download History",
+              }),
               i.current.length > 0 &&
                 r.jsx(n.Tooltip, {
                   title: r.jsxs(r.Fragment, {
@@ -7814,6 +7923,7 @@
                   }),
                   children: r.jsx(n.Button, {
                     icon: r.jsx(a.DatabaseOutlined, {}),
+                    disabled: loading,
                     size: "small",
                     type: "text",
                     onClick: s,
@@ -8084,7 +8194,8 @@
               resetSkipped: resetSkipped,
               getSkipped: getSkipped,
             } = createCollectionDownloadPipeline(),
-            [pauseState, setPauseState] = t.useState(null);
+            [pauseState, setPauseState] = t.useState(null),
+            [incompleteMessage, setIncompleteMessage] = t.useState("");
           function showSkipped(items) {
             if (!items.length) return;
             modalApi.warning({
@@ -8093,14 +8204,14 @@
                 children: [
                   r.jsx("p", {
                     children:
-                      "These items failed after 3 attempts and were skipped:",
+                      "These media items could not be retrieved or downloaded:",
                   }),
                   r.jsxs("ul", {
                     children: items.map((skippedItem) =>
                       r.jsx(
                         "li",
                         {
-                          children: `${skippedItem.postUrl} ? ${skippedItem.errorMessage} (${skippedItem.errorCategory}; ${skippedItem.attempts} attempts)`,
+                          children: `${skippedItem.postUrl} ? ${skippedItem.errorMessage} (${skippedItem.errorCategory}, ${skippedItem.attempts} attempt${skippedItem.attempts === 1 ? "" : "s"})`,
                         },
                         skippedItem.postId,
                       ),
@@ -8114,9 +8225,10 @@
             const items = photosArrRef.current || [],
               downloaded = items.filter((media) => "done" === media.status).length,
               skipped = items.filter((media) => "skip" === media.status).length,
-              failed = items.filter((media) => "error" === media.status).length;
+              failed = items.filter((media) => "error" === media.status).length,
+              detailFailures = getSkipped().filter((entry) => entry.operation === "media_metadata_retrieval").length;
             messageApi.info(
-              `Discovered: ${items.length}; Downloaded: ${downloaded}; Skipped: ${skipped}; Failed: ${failed}`,
+              `Discovered: ${items.length}; Downloaded: ${downloaded}; Skipped: ${skipped}; Failed: ${failed}${detailFailures ? "; Skipped Reel details: " + detailFailures : ""}`,
             );
           }
           function finishRun(promise) {
@@ -8125,17 +8237,24 @@
                 const paused = getPauseState();
                 (setPauseState(paused), setStep(BulkDownloadStep.DONE));
                 if (paused) return;
-                (showSkipped(getSkipped()), showSummary());
+                const skipped = getSkipped();
+                if (skipped.length)
+                  setIncompleteMessage("Processing finished with " + skipped.length + " failed media items skipped.");
+                showSkipped(skipped);
+                showSummary();
               })
               .catch((error) => {
                 (console.error(error),
+                  setIncompleteMessage(error?.collectionFailure ?? "Download interrupted before completion."),
                   (isStopManuallyRef.current = !1),
                   setStep(BulkDownloadStep.DONE),
+                  error?.collectionFailure && (showSkipped(getSkipped()), showSummary()),
                   showApiRequestErrorModal(modalApi, error));
               });
           }
           function startDownload(resumeCursor) {
             (resetSkipped(),
+              setIncompleteMessage(""),
               setPauseState(null),
               saveMemoSettings(),
               (isStopManuallyRef.current = !1),
@@ -8190,7 +8309,7 @@
                         type: "primary",
                         danger: !0,
                         onClick: () => {
-                          ((isStopManuallyRef.current = !0), setStep(BulkDownloadStep.DONE));
+                          ((isStopManuallyRef.current = !0), setIncompleteMessage("Download stopped."), setStep(BulkDownloadStep.DONE));
                         },
                         children: "Stop",
                       }),
@@ -8227,8 +8346,8 @@
                           style: { padding: 24, textAlign: "center" },
                           children: [
                             r.jsx("div", {
-                              children: isHttp429Error(pauseState.error)
-                                ? "Paused: Instagram returned HTTP 429. Wait for the restriction to lift, then resume."
+                              children: isInstagramRateLimitError(pauseState.error)
+                                ? "Paused: Instagram rate limit. Wait for the restriction to lift, then resume."
                                 : "Paused: Instagram requires authentication or a security check. Resolve it, then resume.",
                             }),
                             null !== pauseState.retryAfterMs &&
@@ -8238,6 +8357,8 @@
                               }),
                           ],
                         })
+                      : incompleteMessage
+                        ? r.jsx("div", { role: "alert", style: { padding: 24 }, children: incompleteMessage })
                       : 0 === downloadCountRef.current
                         ? r.jsx(DownloadEmptyState, {})
                         : r.jsx(BulkDownloadProgress, {
@@ -10107,6 +10228,17 @@
             },
           };
         }
+        function profileFailure(source, stage, error) {
+          const reason = isGraphQLSchemaError(error)
+            ? getUserFacingErrorMessage(errorText(error)) + (/1675012/.test(errorText(error)) ? " (1675012)" : "")
+            : __esuitSafeErrorMessage(error);
+          return source + " incomplete (" + stage + "). " + reason;
+        }
+        function validateProfileCursor(more, cursor, previous) {
+          if (typeof more !== "boolean" ||
+              (more && (typeof cursor !== "string" || !cursor.trim() || cursor === previous)))
+            throw new Error("Missing or non-advancing profile pagination state.");
+        }
         function Do() {
           const { graphqlRequest: t } = vt({ projectId: h });
           return {
@@ -10121,35 +10253,31 @@
               i && (l.after = i);
               const c = await t({
                   graphqlName: "PolarisProfilePostsTabContentQuery_connection",
-                  afterArgs: (e) => ({ ...e, ...l }),
+                  afterArgs: (e) => {
+                    const variables = { ...e, ...l };
+                    if (!l.after) delete variables.after;
+                    return variables;
+                  },
                 }),
+                connection = c?.[0]?.data?.xdt_api__v1__feed__user_timeline_graphql_connection,
                 u = a,
                 d =
                   ("function" == typeof window.___sf
                     ? window.___sf(`XDTUserDict:${s}`, "full_name")
                     : void 0) ?? u,
-                f = e
-                  .get(
-                    c,
-                    "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.edges",
-                    [],
-                  )
-                  .map((e) => ({ ...e.node, authorName: u, fullName: d })),
-                h = e.get(
-                  c,
-                  "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.page_info.has_next_page",
-                  !1,
-                ),
-                g = e.get(
-                  c,
-                  "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.page_info.end_cursor",
-                  "",
-                );
+                h = connection?.page_info?.has_next_page,
+                g = connection?.page_info?.end_cursor;
+              const failure = c?.find?.((part) => part?.errors?.length)?.errors[0];
+              if (failure) throw new Error([failure.code, failure.message].join(" "));
+              if (!Array.isArray(connection?.edges))
+                throw new Error("Missing profile Posts connection.");
+              validateProfileCursor(h, g, l.after);
+              const f = connection.edges.map((edge) => ({ ...edge.node, authorName: u, fullName: d }));
               return {
                 ifHaveMore: h,
                 items: wo(f),
                 nextParams: { endCursor: g },
-                needSavedCursor: l?.after,
+                needSavedCursor: h ? g : l?.after,
               };
             },
           };
@@ -10160,7 +10288,7 @@
           try {
             const module = at(moduleName),
               variables = module?.variables ?? module?.params?.variables;
-            if (Number.isFinite(variables?.[variableName]))
+            if (typeof variables?.[variableName] === "boolean" || Number.isFinite(variables?.[variableName]))
               return variables[variableName];
             const definitions =
                 module?.operation?.argumentDefinitions ??
@@ -10169,7 +10297,7 @@
               definition = definitions.find(
                 (argument) => argument?.name === variableName,
               );
-            return Number.isFinite(definition?.defaultValue)
+            return typeof definition?.defaultValue === 'boolean' || Number.isFinite(definition?.defaultValue)
               ? definition.defaultValue
               : void 0;
           } catch (error) {
@@ -10199,8 +10327,7 @@
                     node?.media ?? node?.clip?.media ?? edge?.media ?? node,
                   id = media?.pk ?? media?.id ?? media?.media_id;
                 if (null == id || "" === String(id)) {
-                  console.warn("Skipping Reels entry without a media ID.");
-                  continue;
+                  throw new Error("Profile Reels listing contains an unidentified entry.");
                 }
                 (ids.push(String(id)), (valid = !0));
               }
@@ -10273,44 +10400,39 @@
               restricted = results.find(
                 (result) =>
                   "rejected" === result.status &&
-                  (isHttp429Error(result.reason) ||
+                  (isInstagramRateLimitError(result.reason) ||
                     isAuthenticationRestriction(result.reason)),
               );
-            if (restricted) {
-              const retryIds = batch.filter(
-                  (id, index) => "rejected" === results[index].status,
-                ),
-                nextParams = {
-                  ...state,
-                  needFetchInfoIds: [
-                    ...retryIds,
-                    ...state.needFetchInfoIds.slice(batch.length),
-                  ],
-                },
-                items = results.flatMap((result) =>
-                  "fulfilled" === result.status ? result.value : [],
-                );
-              return {
-                ifHaveMore: !0,
-                items,
-                nextParams,
-                pauseError: restricted.reason,
-                needSavedCursor: `esuit-profile-reels:${JSON.stringify(nextParams)}`,
-              };
+            const skippedDetails = [], retryIds = [], items = [];
+            for (const [index, result] of results.entries()) {
+              const id = batch[index];
+              if (result.status === "fulfilled" && result.value?.length) {
+                items.push(...result.value);
+                continue;
+              }
+              if (restricted && result.status === "rejected") {
+                retryIds.push(id);
+                continue;
+              }
+              const error = result.reason ?? new Error("No downloadable media returned.");
+              skippedDetails.push({
+                postId: id,
+                postUrl: "Reel ID " + id,
+                attempts: 1,
+                operation: "media_metadata_retrieval",
+                errorCategory: __esuitErrorCategory(error),
+                errorMessage: __esuitSafeErrorMessage(error),
+              });
             }
-            const failed = results.find(
-              (result) => "rejected" === result.status,
-            );
-            if (failed) throw failed.reason;
-            const items = results.flatMap((result) => result.value),
-              nextParams = {
-                ...state,
-                needFetchInfoIds: state.needFetchInfoIds.slice(batch.length),
-              };
+            const nextParams = {
+              ...state,
+              needFetchInfoIds: retryIds.concat(state.needFetchInfoIds.slice(batch.length)),
+            };
             return {
-              ifHaveMore:
-                nextParams.needFetchInfoIds.length > 0 || !!nextParams.hasNext,
+              ifHaveMore: nextParams.needFetchInfoIds.length > 0 || !!nextParams.hasNext,
               items,
+              skippedDetails,
+              pauseError: restricted?.reason,
               nextParams,
               needSavedCursor: `esuit-profile-reels:${JSON.stringify(nextParams)}`,
             };
@@ -10321,21 +10443,18 @@
                 resumeState = readProfileReelsResume(i),
                 pending = r ? readProfileReelsResume(r) : resumeState;
               if (r && !pending)
-                console.warn(
-                  "Ignoring malformed in-memory profile Reels pagination state.",
-                );
+                throw new Error("Invalid profile Reels pagination state.");
               if (pending?.needFetchInfoIds?.length > 0)
                 return fetchReelDetails(pending);
+              if (pending?.hasNext) validateProfileCursor(true, pending.endCursor);
+              if (pending?.hasNext === false)
+                return { items: [], ifHaveMore: false, nextParams: pending };
               const { id: s } = o,
                 graphqlName = "PolarisProfileReelsTabContentQuery_connection",
                 l = {
                   id: s,
-                  first: getGraphQLVariableDefault(graphqlName, "first") ?? 4,
-                  showProductTagBadge:
-                    getGraphQLVariableDefault(
-                      graphqlName,
-                      "showProductTagBadge",
-                    ) ?? !0,
+                  first: 4,
+                  showProductTagBadge: true,
                   data: {
                     include_feed_video: !0,
                     page_size: 12,
@@ -10349,22 +10468,26 @@
                     : null);
               null != after && "" !== after && (l.after = after);
               const c = await t({
-                  graphqlName: "PolarisProfileReelsTabContentQuery_connection",
-                  afterArgs: (e) => ({
-                    ...e,
-                    ...l,
-                    data: { ...e.data, ...l.data },
-                  }),
+                  graphqlName,
+                  afterArgs: (e) => {
+                    // The request helper may load the Relay module after the adapter starts.
+                    const variables = { ...e, ...l, data: { ...e.data, ...l.data } };
+                    for (const name of ["first", "showProductTagBadge"])
+                      variables[name] = getGraphQLVariableDefault(graphqlName, name) ?? e[name] ?? l[name];
+                    if (!after) delete variables.after;
+                    return variables;
+                  },
                 }),
                 errors = Array.isArray(c)
                   ? c.flatMap((e) => e?.errors ?? [])
                   : [];
               if (errors.length)
                 throw new Error(
-                  `Profile Reels listing failed: ${errors.map((e) => e?.message ?? e?.code ?? JSON.stringify(e)).join("; ")}`,
+                  `Profile Reels listing failed: ${errors.map((e) => [e?.code, e?.message].filter(Boolean).join(" ") || "unknown error").join("; ")}`,
                 );
-              const connection = findProfileReelsConnection(c),
-                nextParams = {
+              const connection = findProfileReelsConnection(c);
+              validateProfileCursor(connection.hasNext, connection.endCursor, after);
+              const nextParams = {
                   endCursor: connection.endCursor,
                   hasNext: connection.hasNext,
                   needFetchInfoIds: connection.mediaIds,
@@ -10755,6 +10878,17 @@
             }
             return { collectionId: "", folderName: "" };
           }
+          async function fetchSingleProfilePage(fetchPage, source, options) {
+            try {
+              return await fetchPage(options);
+            } catch (error) {
+              if (isAuthenticationRestriction(error) || isInstagramRateLimitError(error)) throw error;
+              const stage = options.nextParams?.needFetchInfoIds?.length ? "media details"
+                : options.nextParams || options.resumeCursor ? "pagination" : "initial listing";
+              const failure = profileFailure(source, stage, error);
+              throw Object.assign(new Error(__esuitSafeErrorMessage(error)), { collectionFailure: failure });
+            }
+          }
           async function fetchCombinedProfileTimeline(
             queryOptions,
             username,
@@ -10777,40 +10911,37 @@
               postsDone = !!state.postsDone,
               reelsDone = !!state.reelsDone,
               seen = new Set(state.seen ?? []);
-            let source,
-              page,
-              postsNextParams = state.postsNextParams,
+            // Failed sources are blocked only for this run. Persist their exact
+            // continuation, never the block or a synthetic completion flag.
+            const failures = { ...state.failures };
+            const source = !postsDone && !failures.posts ? "posts"
+              : !reelsDone && !failures.reels ? "reels" : null;
+            let page, postsNextParams = state.postsNextParams,
               reelsNextParams = state.reelsNextParams,
-              postsCursor = state.postsCursor ?? resume?.posts,
-              reelsCursor = state.reelsCursor ?? resume?.reels;
-            if (!postsDone) {
-              source = "posts";
-              page = await fetchProfilePostsPage({
+              postsCursor = state.postsCursor,
+              reelsCursor = state.reelsCursor;
+            if (!source) return { ifHaveMore: false, items: [], nextParams: state };
+            const posts = source === "posts",
+              params = posts ? postsNextParams : reelsNextParams,
+              cursor = posts ? postsCursor : reelsCursor;
+            try {
+              page = await (posts ? fetchProfilePostsPage : fetchProfileReelsPage)({
                 ...queryOptions,
-                nextParams: postsNextParams,
-                resumeCursor: postsNextParams ? void 0 : postsCursor,
+                nextParams: params,
+                resumeCursor: params ? undefined : cursor,
                 extractData: { username, id },
               });
-            } else if (!reelsDone) {
-              source = "reels";
-              page = await fetchProfileReelsPage({
-                ...queryOptions,
-                nextParams: reelsNextParams,
-                resumeCursor: reelsNextParams ? void 0 : reelsCursor,
-                extractData: { username, id },
-              });
-            } else
-              return {
-                ifHaveMore: !1,
-                items: [],
-                nextParams: state,
-                needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone, reelsDone, seen: [...seen] })}`,
-              };
+              if (!Array.isArray(page?.items) || typeof page.ifHaveMore !== "boolean")
+                throw new Error("Invalid profile enumeration response.");
+            } catch (error) {
+              if (isInstagramRateLimitError(error) || isAuthenticationRestriction(error)) throw error;
+              __esuitLogRequestFailure(window.location.href, "collection_enumeration", null, error);
+              const stage = params?.needFetchInfoIds?.length ? "media details"
+                : params?.endCursor || cursor ? "pagination" : "initial listing";
+              failures[source] = profileFailure(posts ? "Posts" : "Reels", stage, error);
+              page = { items: [], ifHaveMore: true, nextParams: params };
+            }
             const items = [];
-            if (!Array.isArray(page.items))
-              throw new TypeError(
-                "Profile media page returned an invalid item list.",
-              );
             for (const item of page.items) {
               if (!isUsableMediaRecord(item)) {
                 console.warn(
@@ -10850,10 +10981,17 @@
                 reelsCursor,
                 postsDone: nextPostsDone,
                 reelsDone: nextReelsDone,
+                failures,
                 seen: [...seen],
               };
             return {
-              ifHaveMore: !nextPostsDone || !nextReelsDone,
+              ifHaveMore: (!nextPostsDone && !failures.posts) || (!nextReelsDone && !failures.reels),
+              incomplete: Object.keys(failures).length ? [
+                nextPostsDone && "Posts enumeration complete.",
+                nextReelsDone && "Reels enumeration complete.",
+                ...Object.values(failures),
+              ].filter(Boolean).join(" ") : undefined,
+              skippedDetails: page.skippedDetails,
               items,
               nextParams,
               pauseError: page.pauseError,
@@ -10906,7 +11044,7 @@
                   (!queryOptions.contentSelection &&
                     "reels" === routeParams.tab)
                 )
-                  return fetchProfileReelsPage({
+                  return fetchSingleProfilePage(fetchProfileReelsPage, "Reels", {
                     ...queryOptions,
                     extractData: { username: username, id: profileId },
                   });
@@ -10914,7 +11052,7 @@
                   "posts" === queryOptions.contentSelection ||
                   (!queryOptions.contentSelection && !routeParams.tab)
                 )
-                  return fetchProfilePostsPage({
+                  return fetchSingleProfilePage(fetchProfilePostsPage, "Posts", {
                     ...queryOptions,
                     extractData: { username: username, id: profileId },
                   });

@@ -2045,25 +2045,55 @@ const downloadedFilesIdBucketSchema = {
     updateBucket: updateStorageBucket,
     getBucket: getStorageBucket,
   } = ae(downloadStorageBucketSchemas);
+async function mergeDownloadHistory(ids, importing = false) {
+  if (!Array.isArray(ids)) throw new TypeError("Invalid history");
+  const valid = ids.filter((id) =>
+    typeof id === "string" ? /^\d+(?:_\d+)?$/.test(id) || (!importing && id.length > 0) :
+      (importing ? Number.isSafeInteger(id) : Number.isInteger(id)) && id >= 0,
+  );
+  if (!importing && valid.length !== ids.length)
+    throw new TypeError("Invalid downloaded media ID");
+
+  const key = "downloadedFilesId";
+  return navigator.locks.request(z(key), { mode: "exclusive" }, async () => {
+    const { downloadedFilesId: stored = [] } = await chrome.storage.local.get(key);
+    if (!Array.isArray(stored)) throw new TypeError("Invalid stored history");
+    const merged = [];
+    const seen = new Set();
+    function add(id) {
+      // Retain unfamiliar legacy values without coercing them into IDs.
+      if (typeof id === "string" || typeof id === "number") {
+        if (seen.has(String(id))) return;
+        seen.add(String(id));
+      }
+      merged.push(id);
+    }
+    stored.forEach(add);
+    const previous = merged.length;
+    valid.forEach(add);
+    const imported = merged.length - previous;
+    if (valid.length && (imported || previous !== stored.length))
+      await chrome.storage.local.set({ [key]: merged });
+    return {
+      imported, duplicates: valid.length - imported,
+      invalid: ids.length - valid.length, total: valid.length ? merged.length : stored.length,
+    };
+  });
+}
 function registerDownloadStorageHandlers() {
   const messagingClient = new Ot(q, Nt());
   (registerDownloadFileByUriHandler(messagingClient),
     messagingClient.on("visitPricing", async () => {
       w("visitPricingPage");
     }),
-    messagingClient.on("clearDownloadedFilesId", () => {
-      updateStorageBucket("downloadedFilesId", () => []);
-    }),
+    messagingClient.on("clearDownloadedFilesId", () =>
+      updateStorageBucket("downloadedFilesId", () => []),
+    ),
     messagingClient.on("getDownloadedFilesId", () =>
       getStorageBucket("downloadedFilesId"),
     ),
-    messagingClient.on("appendDownloadedFilesId", (downloadedFileIds) => {
-      updateStorageBucket("downloadedFilesId", (storedFileIds) =>
-        storedFileIds.length > 3e5
-          ? []
-          : (storedFileIds.push(...downloadedFileIds), storedFileIds),
-      );
-    }),
+    messagingClient.on("appendDownloadedFilesId", (ids) => mergeDownloadHistory(ids)),
+    messagingClient.on("importDownloadedFilesId", (ids) => mergeDownloadHistory(ids, true)),
     messagingClient.on("setResumeCursor", async (resumeRecord) => {
       resumeRecord.collectionToken &&
         (await updateStorageBucket("resumeCursor", (storedCursors) => {
