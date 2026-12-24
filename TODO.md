@@ -14,7 +14,7 @@ Use [recovery evidence](./ARCHITECTURE.md#recovery-evidence) for the status of e
 
 ## Missing recovery regression scenarios
 
-Start with synthetic pages, controllable promises, a fake persistent worker store and a fresh page context on restart. Reuse the [pipeline](./tests/download-orchestration.test.mjs), [cursor](./tests/resume-cursor-storage.test.mjs) and [history](./tests/download-history.test.mjs) harnesses. Use the real cursor readers and provider in integration tests. Record exact requested cursors, file IDs, attempts, history and persisted state.
+The [pipeline tests](./tests/download-orchestration.test.mjs) now replay captured strings through production profile cursor readers in fresh contexts. Next, connect the [cursor provider and worker](./tests/resume-cursor-storage.test.mjs) and [history](./tests/download-history.test.mjs) to a shared fake persistent store. Use controllable promises and restart from that store alone. Record exact requested cursors, file IDs, attempts, history and persisted state.
 
 | Scenario | What to check |
 | --- | --- |
@@ -33,7 +33,7 @@ For Chrome verification use a disposable profile and an authorized, stable test 
 Work in [injects/index.js](./injects/index.js) unless otherwise indicated. Names below identify current bindings. Verify scope before renaming. Preserve public properties, serialized fields, route selection and request timing.
 
 1. **Phase 4D.1 — Media discovery (complete).** [Discovery tests](./tests/media-discovery.test.mjs) cover raw responses, IDs, candidate selection, audio metadata, child order and author fields. Follow up during recovery testing on records dropped before queue accounting.
-2. **Phase 4D.2 — Profile pagination.** Reconstruct `Do` (Posts), `ko` (Reels) and their local bindings around `fetchCombinedProfileTimeline`. Capture first, intermediate, terminal and restricted pages, pending detail IDs and deduplication across restart.
+2. **Phase 4D.2 — Profile pagination (complete).** Reconstructed Posts, Reels and combined-source bindings. Synthetic tests cover plain and structured cursors, malformed checkpoints, pending details and cross-source deduplication after simulated restart. Verify real interruption and storage behavior separately.
 3. **Phase 4D.3 — Remaining adapters.** Map `Io` and `jo` (Saved), `Mo` (tagged), `Fo` (hashtag), Story and Highlight discovery. Document each route’s token, continuation and terminal result. Trace the shared GraphQL adapter `vt` separately from React/Relay hooks.
 4. **Phase 4E — Background services.** Trace message routing, locking and storage helpers in [the worker](./assets/index.ts-qnr4TIc5.js) and shared runtime. Test errors and acknowledgements across the page/worker boundary.
 5. **Phase 4F — Account and feature access.** Separate account transport and customer persistence from feature policy and memo settings. Add mocked empty, recent, stale and forced-refresh cases across popup, tab startup, settings and downloads.

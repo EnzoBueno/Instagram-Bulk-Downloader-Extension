@@ -175,6 +175,18 @@ Both URL selectors sort input arrays in place. Videos require poster candidates.
 
 [Discovery tests](./tests/media-discovery.test.mjs) exercise the recovered functions with synthetic raw records and mocked page modules, utility helpers and DASH results. Profile adapter tests still substitute normalized records. Live response shapes, actual DASH parsing and browser integration remain separate checks.
 
+## Phase 4D.2 — Profile pagination
+
+This identifier-only pass uses `7eaea64` as its baseline. The page adapters in [injects/index.js](./injects/index.js) return `nextParams` for the next in-memory query and `needSavedCursor` for checkpointing. The scheduler decides when to persist that value. Public query properties and stored formats remain unchanged.
+
+| Adapter | Pagination and recovery |
+| --- | --- |
+| `createProfilePostsQueryAdapter` (formerly `Do`) | `downloadProfilePostsQuery` removes a stale template `after` on the first request. A supplied resume cursor takes precedence over the previous page’s end cursor. Nonterminal pages return the next cursor. A terminal page returns its input cursor when present, so interruption before removal can replay that page. |
+| `createProfileReelsQueryAdapter` (formerly `ko`) | `downloadProfileReelsQuery` accepts legacy plain cursors and structured Reels state. A listing returns IDs in `needFetchInfoIds`. Each detail step processes up to five IDs concurrently before requesting another listing. Even a terminal listing can have pending details. |
+| `fetchCombinedProfileTimeline` | Processes Posts first, then Reels. Each source uses its saved page parameters when available, otherwise its cursor. Completed sources stay complete across restart. Ordinary failures block a source for the current run only. The checkpoint preserves its position and omits the temporary failure flags. |
+
+The Reels detail step keeps successful siblings. On a restriction it retains rejected IDs followed by the unrequested tail and signals a pause. The combined adapter records discovered media keys in `seen` before the scheduler applies quantity limits or writes files. A repeated ID can therefore be suppressed even when a previous write failed. Include failed writes and count limits in recovery tests before changing this contract.
+
 ## File management and media processing reconstruction
 
 The file pipeline starts in [injects/index.js](./injects/index.js). Bulk and individual callers pass media and settings to `generateAndSaveMedia`. Preserve the existing fields `uri`, `thumbnail`, `id`, `authorName`, `isVideo`, `audioUrl`, `hightestSource` (existing spelling), `highlight` and `saveFolderPath`. Video sources can include `uri`, `segmentBase` and `codec`. The standalone music button was removed in `eaa33d2`. Bulk `AudioOnly` still uses this pipeline.
@@ -260,7 +272,7 @@ The Phase 4C Chrome report described whole posts missing after an interrupted pr
 | One failed Reel detail could disrupt its siblings | Successful siblings survive. Ordinary failures are reported by ID. A restriction retains rejected IDs and the unrequested tail. | Tests cover in-memory retry and terminal listing behavior. Ordinary failed details have no durable retry list. |
 | Appending above 300,000 stored IDs could clear the array | The worker merges under a lock without the count reset. | [History tests](./tests/download-history.test.mjs) exercise 300,001 IDs, overlapping writes and replay. Buffered IDs can still be lost before reaching the worker. |
 
-[Pipeline tests](./tests/download-orchestration.test.mjs) record cursor calls in memory and substitute cursor readers in the scheduler harness. [Cursor tests](./tests/resume-cursor-storage.test.mjs) exercise the provider and worker separately. Neither recreates the whole pipeline from persisted state after termination. See [planned interruption tests](./TODO.md#missing-recovery-regression-scenarios).
+[Pipeline tests](./tests/download-orchestration.test.mjs) use the production profile cursor readers. Restart cases pass a captured cursor string to fresh adapter and scheduler contexts. They cover pending Reel IDs, restricted details and duplicate suppression across sources. The harness records cursor calls in memory and mocks writes. [Cursor tests](./tests/resume-cursor-storage.test.mjs) exercise the provider and worker separately. Recovery from actual persisted state after termination remains among the [planned interruption tests](./TODO.md#missing-recovery-regression-scenarios).
 
 ### Error, retry and resume contracts
 

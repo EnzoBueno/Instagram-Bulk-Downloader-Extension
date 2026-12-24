@@ -10271,45 +10271,45 @@
               (more && (typeof cursor !== "string" || !cursor.trim() || cursor === previous)))
             throw new Error("Missing or non-advancing profile pagination state.");
         }
-        function Do() {
-          const { graphqlRequest: t } = vt({ projectId: h });
+        function createProfilePostsQueryAdapter() {
+          const { graphqlRequest: graphqlRequest } = vt({ projectId: h });
           return {
-            downloadProfilePostsQuery: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                { username: a, id: s } = o,
-                l = { username: a };
-              if (r) {
-                const { endCursor: e } = r;
-                l.after = e;
+            downloadProfilePostsQuery: async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor, extractData: profile } = queryOptions,
+                { username: username, id: profileId } = profile,
+                requestVariables = { username: username };
+              if (nextParams) {
+                const { endCursor: endCursor } = nextParams;
+                requestVariables.after = endCursor;
               }
-              i && (l.after = i);
-              const c = await t({
+              resumeCursor && (requestVariables.after = resumeCursor);
+              const responseParts = await graphqlRequest({
                   graphqlName: "PolarisProfilePostsTabContentQuery_connection",
-                  afterArgs: (e) => {
-                    const variables = { ...e, ...l };
-                    if (!l.after) delete variables.after;
+                  afterArgs: (templateVariables) => {
+                    const variables = { ...templateVariables, ...requestVariables };
+                    if (!requestVariables.after) delete variables.after;
                     return variables;
                   },
                 }),
-                connection = c?.[0]?.data?.xdt_api__v1__feed__user_timeline_graphql_connection,
-                u = a,
-                d =
+                connection = responseParts?.[0]?.data?.xdt_api__v1__feed__user_timeline_graphql_connection,
+                authorName = username,
+                fullName =
                   ("function" == typeof window.___sf
-                    ? window.___sf(`XDTUserDict:${s}`, "full_name")
-                    : void 0) ?? u,
-                h = connection?.page_info?.has_next_page,
-                g = connection?.page_info?.end_cursor;
-              const failure = c?.find?.((part) => part?.errors?.length)?.errors[0];
+                    ? window.___sf(`XDTUserDict:${profileId}`, "full_name")
+                    : void 0) ?? authorName,
+                hasNextPage = connection?.page_info?.has_next_page,
+                endCursor = connection?.page_info?.end_cursor;
+              const failure = responseParts?.find?.((part) => part?.errors?.length)?.errors[0];
               if (failure) throw new Error([failure.code, failure.message].join(" "));
               if (!Array.isArray(connection?.edges))
                 throw new Error("Missing profile Posts connection.");
-              validateProfileCursor(h, g, l.after);
-              const f = connection.edges.map((edge) => ({ ...edge.node, authorName: u, fullName: d }));
+              validateProfileCursor(hasNextPage, endCursor, requestVariables.after);
+              const postRecords = connection.edges.map((edge) => ({ ...edge.node, authorName: authorName, fullName: fullName }));
               return {
-                ifHaveMore: h,
-                items: normalizeInstagramMediaList(f),
-                nextParams: { endCursor: g },
-                needSavedCursor: h ? g : l?.after,
+                ifHaveMore: hasNextPage,
+                items: normalizeInstagramMediaList(postRecords),
+                nextParams: { endCursor: endCursor },
+                needSavedCursor: hasNextPage ? endCursor : requestVariables?.after,
               };
             },
           };
@@ -10424,8 +10424,8 @@
           }
           return state;
         }
-        function ko() {
-          const { graphqlRequest: t } = vt({ projectId: h });
+        function createProfileReelsQueryAdapter() {
+          const { graphqlRequest: graphqlRequest } = vt({ projectId: h });
           async function fetchReelDetails(state) {
             const batch = state.needFetchInfoIds.slice(0, 5),
               results = await Promise.allSettled(batch.map((id) => fetchInstagramMediaDetails(id))),
@@ -10470,54 +10470,54 @@
             };
           }
           return {
-            downloadProfileReelsQuery: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                resumeState = readProfileReelsResume(i),
-                pending = r ? readProfileReelsResume(r) : resumeState;
-              if (r && !pending)
+            downloadProfileReelsQuery: async (queryOptions) => {
+              const { nextParams: pageParams, resumeCursor: resumeCursor, extractData: profile } = queryOptions,
+                resumeState = readProfileReelsResume(resumeCursor),
+                pending = pageParams ? readProfileReelsResume(pageParams) : resumeState;
+              if (pageParams && !pending)
                 throw new Error("Invalid profile Reels pagination state.");
               if (pending?.needFetchInfoIds?.length > 0)
                 return fetchReelDetails(pending);
               if (pending?.hasNext) validateProfileCursor(true, pending.endCursor);
               if (pending?.hasNext === false)
                 return { items: [], ifHaveMore: false, nextParams: pending };
-              const { id: s } = o,
+              const { id: profileId } = profile,
                 graphqlName = "PolarisProfileReelsTabContentQuery_connection",
-                l = {
-                  id: s,
+                requestVariables = {
+                  id: profileId,
                   first: 4,
                   showProductTagBadge: true,
                   data: {
                     include_feed_video: !0,
                     page_size: 12,
-                    target_user_id: s,
+                    target_user_id: profileId,
                   },
                 },
                 after =
                   pending?.endCursor ??
-                  ("string" == typeof i && !i.startsWith("esuit-profile-reels:")
-                    ? i
+                  ("string" == typeof resumeCursor && !resumeCursor.startsWith("esuit-profile-reels:")
+                    ? resumeCursor
                     : null);
-              null != after && "" !== after && (l.after = after);
-              const c = await t({
+              null != after && "" !== after && (requestVariables.after = after);
+              const responseParts = await graphqlRequest({
                   graphqlName,
-                  afterArgs: (e) => {
+                  afterArgs: (templateVariables) => {
                     // The request helper may load the Relay module after the adapter starts.
-                    const variables = { ...e, ...l, data: { ...e.data, ...l.data } };
+                    const variables = { ...templateVariables, ...requestVariables, data: { ...templateVariables.data, ...requestVariables.data } };
                     for (const name of ["first", "showProductTagBadge"])
-                      variables[name] = getGraphQLVariableDefault(graphqlName, name) ?? e[name] ?? l[name];
+                      variables[name] = getGraphQLVariableDefault(graphqlName, name) ?? templateVariables[name] ?? requestVariables[name];
                     if (!after) delete variables.after;
                     return variables;
                   },
                 }),
-                errors = Array.isArray(c)
-                  ? c.flatMap((e) => e?.errors ?? [])
+                errors = Array.isArray(responseParts)
+                  ? responseParts.flatMap((part) => part?.errors ?? [])
                   : [];
               if (errors.length)
                 throw new Error(
-                  `Profile Reels listing failed: ${errors.map((e) => [e?.code, e?.message].filter(Boolean).join(" ") || "unknown error").join("; ")}`,
+                  `Profile Reels listing failed: ${errors.map((graphQLError) => [graphQLError?.code, graphQLError?.message].filter(Boolean).join(" ") || "unknown error").join("; ")}`,
                 );
-              const connection = findProfileReelsConnection(c);
+              const connection = findProfileReelsConnection(responseParts);
               validateProfileCursor(connection.hasNext, connection.endCursor, after);
               const nextParams = {
                   endCursor: connection.endCursor,
@@ -10867,13 +10867,13 @@
         function createInstagramCollectionQueryAdapter() {
           const routeContext = t.useContext(window.___xf(No)),
             { downloadProfileTaggedQuery: fetchTaggedProfilePage } = Mo(),
-            { downloadProfileReelsQuery: fetchProfileReelsPage } = ko(),
+            { downloadProfileReelsQuery: fetchProfileReelsPage } = createProfileReelsQueryAdapter(),
             {
               downloadProfileAllCollection: fetchProfileSavedMedia,
               downloadUsersOwnSavedQuery: fetchUserSavedPosts,
               downloadUsersOwnCollectionQuery: fetchSavedCollectionMedia,
             } = Io(),
-            { downloadProfilePostsQuery: fetchProfilePostsPage } = Do(),
+            { downloadProfilePostsQuery: fetchProfilePostsPage } = createProfilePostsQueryAdapter(),
             { downloadHashTagPost: fetchHashtagPostsPage } = Fo();
           function getCollectionIdAndFolderNameByRoute() {
             const routeName = e.get(
@@ -10926,55 +10926,55 @@
             username,
             id,
           ) {
-            const resume = readProfileBothResume(queryOptions.resumeCursor),
-              state =
+            const savedProfileState = readProfileBothResume(queryOptions.resumeCursor),
+              profileState =
                 queryOptions.nextParams ||
-                (resume
+                (savedProfileState
                   ? {
-                      postsCursor: resume.posts,
-                      reelsCursor: resume.reels,
-                      postsNextParams: resume.postsNextParams,
-                      reelsNextParams: resume.reelsNextParams,
-                      postsDone: resume.postsDone,
-                      reelsDone: resume.reelsDone,
-                      seen: resume.seen ?? [],
+                      postsCursor: savedProfileState.posts,
+                      reelsCursor: savedProfileState.reels,
+                      postsNextParams: savedProfileState.postsNextParams,
+                      reelsNextParams: savedProfileState.reelsNextParams,
+                      postsDone: savedProfileState.postsDone,
+                      reelsDone: savedProfileState.reelsDone,
+                      seen: savedProfileState.seen ?? [],
                     }
                   : {}),
-              postsDone = !!state.postsDone,
-              reelsDone = !!state.reelsDone,
-              seen = new Set(state.seen ?? []);
+              postsDone = !!profileState.postsDone,
+              reelsDone = !!profileState.reelsDone,
+              seenMediaKeys = new Set(profileState.seen ?? []);
             // Failed sources are blocked only for this run. Persist their exact
             // continuation, never the block or a synthetic completion flag.
-            const failures = { ...state.failures };
-            const source = !postsDone && !failures.posts ? "posts"
+            const failures = { ...profileState.failures };
+            const activeSource = !postsDone && !failures.posts ? "posts"
               : !reelsDone && !failures.reels ? "reels" : null;
-            let page, postsNextParams = state.postsNextParams,
-              reelsNextParams = state.reelsNextParams,
-              postsCursor = state.postsCursor,
-              reelsCursor = state.reelsCursor;
-            if (!source) return { ifHaveMore: false, items: [], nextParams: state };
-            const posts = source === "posts",
-              params = posts ? postsNextParams : reelsNextParams,
-              cursor = posts ? postsCursor : reelsCursor;
+            let sourcePage, postsNextParams = profileState.postsNextParams,
+              reelsNextParams = profileState.reelsNextParams,
+              postsCursor = profileState.postsCursor,
+              reelsCursor = profileState.reelsCursor;
+            if (!activeSource) return { ifHaveMore: false, items: [], nextParams: profileState };
+            const isPostsSource = activeSource === "posts",
+              sourceParams = isPostsSource ? postsNextParams : reelsNextParams,
+              sourceCursor = isPostsSource ? postsCursor : reelsCursor;
             try {
-              page = await (posts ? fetchProfilePostsPage : fetchProfileReelsPage)({
+              sourcePage = await (isPostsSource ? fetchProfilePostsPage : fetchProfileReelsPage)({
                 ...queryOptions,
-                nextParams: params,
-                resumeCursor: params ? undefined : cursor,
+                nextParams: sourceParams,
+                resumeCursor: sourceParams ? undefined : sourceCursor,
                 extractData: { username, id },
               });
-              if (!Array.isArray(page?.items) || typeof page.ifHaveMore !== "boolean")
+              if (!Array.isArray(sourcePage?.items) || typeof sourcePage.ifHaveMore !== "boolean")
                 throw new Error("Invalid profile enumeration response.");
             } catch (error) {
               if (isInstagramRateLimitError(error) || isAuthenticationRestriction(error)) throw error;
               __esuitLogRequestFailure(window.location.href, "collection_enumeration", null, error);
-              const stage = params?.needFetchInfoIds?.length ? "media details"
-                : params?.endCursor || cursor ? "pagination" : "initial listing";
-              failures[source] = profileFailure(posts ? "Posts" : "Reels", stage, error);
-              page = { items: [], ifHaveMore: true, nextParams: params };
+              const stage = sourceParams?.needFetchInfoIds?.length ? "media details"
+                : sourceParams?.endCursor || sourceCursor ? "pagination" : "initial listing";
+              failures[activeSource] = profileFailure(isPostsSource ? "Posts" : "Reels", stage, error);
+              sourcePage = { items: [], ifHaveMore: true, nextParams: sourceParams };
             }
             const items = [];
-            for (const item of page.items) {
+            for (const item of sourcePage.items) {
               if (!isUsableMediaRecord(item)) {
                 console.warn(
                   "Skipping malformed media record from combined profile results.",
@@ -10983,29 +10983,29 @@
               }
               const mediaId = item.id ?? item.pk,
                 code = item.code ?? item.shortcode,
-                key =
+                deduplicationKey =
                   null != mediaId
                     ? `id:${mediaId}`
                     : code
                       ? `code:${code}:${item.carouselIndex ?? 1}`
                       : null;
-              if (!key)
+              if (!deduplicationKey)
                 throw new Error(
                   "Profile media is missing a stable ID or shortcode; cannot deduplicate safely.",
                 );
-              seen.has(key) || (seen.add(key), items.push(item));
+              seenMediaKeys.has(deduplicationKey) || (seenMediaKeys.add(deduplicationKey), items.push(item));
             }
-            if ("posts" === source) {
-              postsCursor = page.needSavedCursor ?? postsCursor;
-              postsNextParams = page.nextParams;
+            if ("posts" === activeSource) {
+              postsCursor = sourcePage.needSavedCursor ?? postsCursor;
+              postsNextParams = sourcePage.nextParams;
             } else {
-              reelsCursor = page.needSavedCursor ?? reelsCursor;
-              reelsNextParams = page.nextParams;
+              reelsCursor = sourcePage.needSavedCursor ?? reelsCursor;
+              reelsNextParams = sourcePage.nextParams;
             }
             const nextPostsDone =
-                postsDone || ("posts" === source && !page.ifHaveMore),
+                postsDone || ("posts" === activeSource && !sourcePage.ifHaveMore),
               nextReelsDone =
-                reelsDone || ("reels" === source && !page.ifHaveMore),
+                reelsDone || ("reels" === activeSource && !sourcePage.ifHaveMore),
               nextParams = {
                 postsNextParams,
                 reelsNextParams,
@@ -11014,7 +11014,7 @@
                 postsDone: nextPostsDone,
                 reelsDone: nextReelsDone,
                 failures,
-                seen: [...seen],
+                seen: [...seenMediaKeys],
               };
             return {
               ifHaveMore: (!nextPostsDone && !failures.posts) || (!nextReelsDone && !failures.reels),
@@ -11023,11 +11023,11 @@
                 nextReelsDone && "Reels enumeration complete.",
                 ...Object.values(failures),
               ].filter(Boolean).join(" ") : undefined,
-              skippedDetails: page.skippedDetails,
+              skippedDetails: sourcePage.skippedDetails,
               items,
               nextParams,
-              pauseError: page.pauseError,
-              needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone: nextPostsDone, reelsDone: nextReelsDone, seen: [...seen] })}`,
+              pauseError: sourcePage.pauseError,
+              needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone: nextPostsDone, reelsDone: nextReelsDone, seen: [...seenMediaKeys] })}`,
             };
           }
           async function fetchQueryForDownloadWholeAlbum(queryOptions) {

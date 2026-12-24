@@ -116,8 +116,6 @@ function createPipelineHarness({
       retryAfterMs: null,
       resumeAt: null,
     }),
-    readProfileReelsResume: () => null,
-    readProfileBothResume: () => null,
     isUsableMediaRecord: (item) =>
       !!item &&
       typeof item === "object" &&
@@ -155,7 +153,9 @@ function createPipelineHarness({
   });
 
   vm.runInContext(
-    `${between(
+    `${between(extensionSource, "function isValidProfileReelsState(", "function createProfileReelsQueryAdapter(")}
+     ${between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter(")}
+     ${between(
       extensionSource,
       "function createCollectionDownloadPipeline() {",
       "function Lr() {",
@@ -911,12 +911,14 @@ function profileAdapter(request, details = async id => [media(id)]) {
   vm.runInContext([
     between(extensionSource, "function profileFailure(", 'const Oo = "PolarisInstapi"'),
     between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter("),
-    "const fetchProfilePostsPage = Do().downloadProfilePostsQuery;",
-    "var fetchProfileReelsPage = ko().downloadProfileReelsQuery;",
+    "var fetchProfilePostsPage = createProfilePostsQueryAdapter().downloadProfilePostsQuery;",
+    "var fetchProfileReelsPage = createProfileReelsQueryAdapter().downloadProfileReelsQuery;",
     between(extensionSource, "async function fetchSingleProfilePage(", "async function fetchQueryForDownloadWholeAlbum("),
   ].join("\n"), context);
   return {
     both: query => context.fetchCombinedProfileTimeline(query, "synthetic", "123"),
+    posts: query => context.fetchSingleProfilePage(context.fetchProfilePostsPage, "Posts",
+      { ...query, extractData: { username: "synthetic", id: "123" } }),
     reels: query => context.fetchSingleProfilePage(context.fetchProfileReelsPage, "Reels",
       { ...query, extractData: { id: "123" } }),
     read: context.readProfileBothResume,
@@ -930,6 +932,105 @@ function listing(source, ids, cursor = null) {
     edges: ids.map(id => ({ node: media(id) })),
   } } }];
 }
+
+test("Posts drop stale template cursors, advance pages and replay a plain cursor", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, variables) => {
+    assert.equal(source, "posts");
+    assert.equal(variables.username, "synthetic");
+    calls.push(variables.after);
+    if (!variables.after) return listing(source, ["p1"], "second");
+    if (variables.after === "second") return listing(source, ["p2"], "third");
+    return listing(source, ["p3"]);
+  });
+  const first = await adapter.posts({});
+  assert.equal(first.needSavedCursor, "second");
+  assert.equal(first.items[0].fullName, "synthetic");
+  const second = await adapter.posts({ nextParams: first.nextParams });
+  assert.equal(second.needSavedCursor, "third");
+  const last = await adapter.posts({ resumeCursor: second.needSavedCursor });
+  assert.equal(last.ifHaveMore, false);
+  assert.equal(last.needSavedCursor, "third");
+  assert.equal(last.items[0].id, "p3");
+  assert.deepEqual(calls, [undefined, "second", "third"]);
+});
+
+test("Reels restart drains pending detail IDs before fetching another listing", async () => {
+  const calls = [];
+  function freshAdapter() {
+    return profileAdapter((source, { after }) => {
+      calls.push(["list", after]);
+      return after === "legacy"
+        ? listing(source, ["1", "2", "3", "4", "5", "6"], "next")
+        : listing(source, []);
+    }, async id => {
+      calls.push(["detail", id]);
+      return [media(id)];
+    });
+  }
+  const first = freshAdapter();
+  const page = await first.reels({ resumeCursor: "legacy" });
+  const batch = await first.reels({ nextParams: page.nextParams });
+  assert.deepEqual(Array.from(batch.items, item => item.id), ["1", "2", "3", "4", "5"]);
+  assert.ok(batch.needSavedCursor.startsWith("esuit-profile-reels:"));
+  calls.length = 0;
+  const restarted = createPipelineHarness({ fetchQuery: freshAdapter().reels });
+  await restarted.pipeline.startFetchAndDownload(null, batch.needSavedCursor);
+  assert.deepEqual(calls, [["detail", "6"], ["list", "next"]]);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["6"]);
+});
+
+test("combined restart retains discovered IDs and retries only restricted or unrequested Reel details", async () => {
+  const calls = [];
+  function freshRun(restricted) {
+    const adapter = profileAdapter(source => {
+      calls.push(source);
+      return listing(source, source === "posts" ? ["shared"] : ["shared", "2", "3", "4", "5", "6"]);
+    }, async id => {
+      calls.push(id);
+      if (restricted && id === "2") throw Object.assign(Error("restricted"), { status: 429 });
+      return [media(id)];
+    });
+    return createPipelineHarness({ fetchQuery: adapter.both });
+  }
+  const first = freshRun(true);
+  await first.pipeline.startFetchAndDownload(null);
+  assert.equal(first.pipeline.getPauseState().kind, "enumeration");
+  assert.deepEqual(calls, ["posts", "reels", "shared", "2", "3", "4", "5"]);
+  assert.deepEqual(first.photos.map(item => item.id), ["shared", "3", "4", "5"]);
+  const checkpoint = first.resumeUpdates.at(-1);
+  assert.ok(checkpoint.startsWith("esuit-profile-both:"));
+  calls.length = 0;
+  const restarted = freshRun(false);
+  await restarted.pipeline.startFetchAndDownload(null, checkpoint);
+  assert.deepEqual(calls, ["2", "6"]);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["2", "6"]);
+  assert.equal(restarted.events.filter(([name]) => name === "resume-removed").length, 1);
+});
+
+test("combined restart suppresses a previously discovered post in a later Reel listing", async () => {
+  const request = source => listing(source, source === "posts" ? ["shared"] : ["shared", "new"]);
+  const first = await profileAdapter(request).both({});
+  const restarted = createPipelineHarness({ fetchQuery: profileAdapter(source => {
+    assert.equal(source, "reels");
+    return request(source);
+  }).both });
+  await restarted.pipeline.startFetchAndDownload(null, first.needSavedCursor);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["new"]);
+});
+
+test("invalid prefixed checkpoints are removed before enumeration restarts", async () => {
+  for (const cursor of ['esuit-profile-reels:{"needFetchInfoIds":[null]}',
+    'esuit-profile-both:{"type":"profile-both","seen":[1]}', "esuit-profile-both:{"]) {
+    const run = createPipelineHarness({ fetchQuery: async query => {
+      assert.equal(query.resumeCursor, null);
+      assert.equal(run.events.filter(([name]) => name === "resume-removed").length, 1);
+      return { items: [], ifHaveMore: false };
+    } });
+    await run.pipeline.startFetchAndDownload(null, cursor);
+    assert.equal(run.events.filter(([name]) => name === "resume-removed").length, 2);
+  }
+});
 
 test("completed Posts followed by Reels 1675012 is incomplete and resumes only Reels", async () => {
   const calls = [];
