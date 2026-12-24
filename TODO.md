@@ -1,65 +1,54 @@
-#Important discoveries:
+# Development backlog
 
-Several findings are worth addressing eventually, but introducing them during semantic reconstruction would make it harder to establish behavioral equivalence.
+Use [recovery evidence](./ARCHITECTURE.md#recovery-evidence) for the status of earlier reports. The scenarios below are planned checks. Keep identifier changes, extraction, behavior fixes and new features separate.
 
-- Duplicate filename presets	(Consolidate into a shared configuration module)
-- Different filename sanitizers	(Establish a consistent sanitization implementation)
-- Missing timestamps produce undefined	(Introduce sensible naming fallbacks)
-- Invalid dates produce Invalid Date	(Validate timestamps before formatting)
-- Picker downloads append numerical suffixes	(Persist or improve collision detection)
-- "Direct downloads use conflictAction: ""overwrite"""	(Prevent unintended overwriting)
-- Local timezone determines filenames	(Consider configurable UTC or local time)
+## Download integrity
 
-The overwriting behavior is particularly relevant to your naming convention, which uses the account name and publication timestamp. Two distinct files could potentially receive identical names, particularly within carousels. The picker and direct-download paths handle duplicates differently.
+1. **Verify the historical whole-post omission.** Chrome reproduced missing posts after interruption before `6b8ac53`. The suspected ordering has changed. Keep this open until a restart test accounts for every expected media ID, including carousel children.
+2. **Stop on restricted responses.** Ordinary media and segment fetches can consume HTTP error bodies as bytes. Validate status before decoding or writing, propagate authentication and rate-limit errors through probes and merge fallback, and stop scheduling requests. Coordinate cancellation of outstanding segments.
+3. **Preserve exact Saved pagination state.** A thrown restriction on a `/saved/` route still substitutes `true` for the continuation. The existing test records this bug. Change its expectation with the fix. Define recovery for Saved All Posts and the profile Saved tab, which lack a collection token.
+4. **Recover failed work.** Keep enumeration position, item outcomes and persistent recovery state separate. Advance a durable checkpoint only when remaining work is complete or durably recoverable. Distinguish intentional skips, metadata failures, media failures and thumbnail failures. Support retrying failed IDs without rescanning a profile.
+5. **Verify file outcomes.** Direct callers currently return before Chrome accepts the request. Track acceptance, completion and interruption separately. For picker writes, check permission results and abort failed writes. Account for a committed main file if its thumbnail fails.
+6. **Protect existing files.** Direct downloads request overwrite. Picker suffixes only track names in memory. Design a global collision preference with Replace, Rename and Skip, including existing destination files, repeated runs and simultaneous same-name writes. Decide how each outcome affects history and progress before changing defaults.
+7. **Close history persistence gaps.** A throttled append can outlive the tab. Reconcile committed files with pending or failed history writes and stale tab lookups. Benchmark full-array rewrites and growing combined-profile cursors before considering IndexedDB. Preserve existing data and require separate authorization for migration.
 
-Defects:
+## Missing recovery regression scenarios
 
-- Failed initial settings retrieval. Existing preferences may be overwritten with defaults.
-- Stale settings across tabs. One tab may overwrite preferences saved in another. (<- This is not actually a bad bug and it's arguably the most intuitive arrangement)
-- Saving without awaiting persistence. The interface may report success before settings are actually saved.
-- Unused feature-data lookup. An unrelated failure can prevent settings retrieval.
-- Unknown fields lost when saving. Future configuration additions may be silently discarded.
+Start with synthetic pages, controllable promises, a fake persistent worker store and a fresh page context on restart. Reuse the [pipeline](./tests/download-orchestration.test.mjs), [cursor](./tests/resume-cursor-storage.test.mjs) and [history](./tests/download-history.test.mjs) harnesses. Use the real cursor readers and provider in integration tests. Record exact requested cursors, file IDs, attempts, history and persisted state.
 
-Optional QoL improvements:
-- Add concise explanatory tooltips to the variables in the Insert a Field menu, using the existing UI components where possible.
-- Centralize filename presets and default settings in shared configuration modules.
-- Allow users to create, rename and delete custom presets through the interface.
-- Add descriptive tooltips to filename variables.
-- Improve handling of missing or invalid filename metadata.
-- Checking settings before each batch download requires an extra click, either add a hotkey to toggle show and hide, or make last choice persistent.
+| Scenario | What to check |
+| --- | --- |
+| Stop or reload before the first checkpoint, mid-page and on the last page | Run Posts, Reels and both with concurrency 1 and greater than 1. Include a carousel and shared Posts/Reels IDs. Seed a prior checkpoint where applicable. Restart from storage alone and compare against an uninterrupted run. No unexplained missing IDs. |
+| Slow or rejected checkpoint set or removal | Block a file close, then block the worker reply. Assert no early cursor advance, next query or successful finish. Inject write failure and verify the previous checkpoint remains usable. Check Stop during the final delay. |
+| Restriction during enumeration or a concurrent media batch | Mock 401, 403 and 429 on later pages, including Saved. Verify no automatic continuation, respect Retry-After and resume explicitly with the same page or pending IDs. Repeat after reload and when a page pause coincides with a media pause. |
+| Partial failure at end of scan | Exhaust retries on one item, fail a Reel detail and fail a thumbnail after the main file closes. Compare intentional skips with failures. Characterize current cursor deletion before implementing durable retry. |
+| History lag or worker restart | Interrupt between file close, history append and checkpoint commit. Test Skip Downloaded on and off, overlapping imports and two tabs. Count duplicates separately from omissions. |
+| Stale or incompatible state | Exercise malformed prefixed cursors, old plain cursors, delayed provider reads after route changes, empty tokens and switching Posts/Reels/both. Verify unrelated records are unaffected. |
+| Quantity and naming boundaries | Stop at a count or date limit inside a page. Check remaining IDs, resume indexes, retries, folder choices and collisions after restart. |
 
-Important defects discovered:
-- **High priority — manually confirmed in Chrome during Phase 4C:** Resuming an interrupted profile download can silently omit multiple entire posts. The suspected cause is pagination checkpoints advancing before the corresponding download queue finishes. Defer correction until download orchestration and resume are extracted into independent modules.
-- Cancellation on the final page removes the cursor. An incomplete download may lose its recovery information.
-- Incorrect continuation parameters after HTTP 429. Resuming a paused download may fail.
-- Buffered download history without guaranteed persistence. Recently downloaded media may not be recorded.
-- Individual download loading state not cleared after errors. The download interface can become stuck.
-- Failed downloads consume filename indexes. Sequential filenames may contain gaps.
-- Request-delay indicator inconsistency. Cosmetic progress display issue.
+For Chrome verification use a disposable profile and an authorized, stable test collection. Compare expected IDs with actual files, history and the final summary after Stop, tab reload and browser restart. Record the revision and interruption point. Stop on real authentication or rate-limit responses. Keep private exports out of Git.
 
-Phase 4C file/media defects recorded without fixes:
-- Media and segment fetches do not check HTTP status. Segmented requests do not retry/cancel as a group, and a failed range can leave other requests in flight.
-- Image decode and canvas conversion do not reject/validate every failure result; temporary object URLs expire on fixed timers rather than confirmed completion.
-- FFmpeg errors skip virtual-file/listener cleanup, and its Blob-backed worker URL is not revoked.
-- Picker permission state is not checked after `requestPermission`; failed writes do not explicitly close or abort the writable.
-- Picker collision tracking is page-memory-only and does not check existing files; direct Chrome downloads intentionally retain `conflictAction: "overwrite"`.
-- Direct media and thumbnail messages are not awaited by page callers, so download failures are not propagated before item completion is reported. A thumbnail failure in picker mode can happen after the media file has already been committed.
+## Next semantic reconstruction targets
 
-Redesign the resume mechanism around three independent forms of state:
-- Enumeration state (Which pages have been fetched and where to continue fetching)
-- Download state (Which discovered media are pending, completed, skipped or failed)
-- Persistent checkpoint (Enough information to recover both states after closing Chrome or reloading Instagram)
+Work in [injects/index.js](./injects/index.js) unless otherwise indicated. Names below identify current bindings. Verify scope before renaming. Preserve public properties, serialized fields, route selection and request timing.
 
-A durable checkpoint should not advance beyond a batch unless its remaining work is either completed or safely persisted. Ideally, an unexpected interruption would cause some media to be reconsidered rather than silently omitted. Reliable duplicate detection would then prevent unnecessary repeated downloads.
+1. **Phase 4D.1 — Media discovery.** Trace `yo` (detail retrieval), `wo` (list normalization) and `xo` (individual and carousel conversion). Add fixtures for malformed responses, stable IDs, child order and author metadata. Existing profile tests substitute normalized media.
+2. **Phase 4D.2 — Profile pagination.** Reconstruct `Do` (Posts), `ko` (Reels) and their local bindings around `fetchCombinedProfileTimeline`. Capture first, intermediate, terminal and restricted pages, pending detail IDs and deduplication across restart.
+3. **Phase 4D.3 — Remaining adapters.** Map `Io` and `jo` (Saved), `Mo` (tagged), `Fo` (hashtag), Story and Highlight discovery. Document each route’s token, continuation and terminal result. Trace the shared GraphQL adapter `vt` separately from React/Relay hooks.
+4. **Phase 4E — Background services.** Trace message routing, locking and storage helpers in [the worker](./assets/index.ts-qnr4TIc5.js) and shared runtime. Test errors and acknowledgements across the page/worker boundary.
+5. **Phase 4F — Account and feature access.** Separate account transport and customer persistence from feature policy and memo settings. Add mocked empty, recent, stale and forced-refresh cases across popup, tab startup, settings and downloads.
 
-Also distinguish intentionally skipped media from unexpected download failures. A collection that finished with three failed files should still provide a useful recovery option for those three files, without requiring the user to enumerate the entire profile again.
+For each slice, run the [strict rename audit](./ARCHITECTURE.md#identifier-renaming-audit-tooling) and regression suite. Keep source extraction and the transition from copy-only packaging in separate changes. Start extraction with tested pure helpers, then isolate orchestration and resume before a broader recovery redesign.
 
-## Future architectural cleanup: legacy account infrastructure
+## Other reliability work
 
-Defer production changes until account handling, feature access, and user settings have been independently reconstructed and can be tested behind stable interfaces. The current core download workflow must remain usable without ESUIT registration, login, or subscription.
+- **Settings** — Guard failed or pending initialization, remove the unused feature lookup after checking side effects, await saves and preserve unknown fields. Decide how to handle competing saves while allowing independent tab edits.
+- **Media processing** — Reject decode and null canvas results, tie object URL release to consumption and clean up FFmpeg files, listeners and worker URLs on failure.
+- **UI and progress** — Clear individual loading state on errors. Review index gaps after retries and the missing one-second delay indicator.
+- **Naming** — Consolidate duplicated presets and defaults after extraction. Compare sanitizers before unifying them. Define fallbacks for missing metadata, invalid dates and timestamps.
 
-- Remove the recovered account/profile, login, subscription, payment, pricing, dashboard, and upgrade UI and handlers that are outside the intended product scope.
-- Reconstruct account transport and `customerDataV2` handling separately from project feature/plan/free-trial policy. Remove automatic subscription revalidation and feature-catalog requests only after confirming no download or settings path still depends on them.
-- Separate feature decisions from `app-3.0.0` user memo settings. Define account-free defaults for currently plan-checked options and preserve settings behavior, bulk/individual download behavior, history, and resume semantics.
-- Keep existing `customerDataV2`, `features`, `app-3.0.0`, `persistLocalStorage`, download-history, and resume-cursor data untouched. Do not clear, migrate, or rewrite existing browser storage as part of this cleanup; obsolete keys may remain unused.
-- Add synthetic mocked-runtime tests for empty, recent, stale, and forced-refresh legacy account states. Verify that account-free startup and downloads make no account-service requests and do not regress settings persistence or download/error behavior. Keep the GraphQL configuration retrieval needed for Instagram operations unchanged.
+## Deferred product work
+
+- Offer configurable quick-download destinations, editable custom presets, field tooltips, local or UTC timestamps and a persistent or keyboard-accessible batch settings toggle.
+- After Phase 4F, define account-free behavior for plan-checked options. Remove legacy account, login, payment, pricing, subscription, dashboard and upgrade UI and handlers. Verify account-free startup and downloads make no account-service or feature-catalog requests. Preserve GraphQL configuration retrieval.
+- Leave `customerDataV2`, `features`, `app-3.0.0`, `persistLocalStorage`, `downloadedFilesId` and `resumeCursor` intact during account cleanup. Verify bulk and individual downloads, preferences, history, resume and error handling independently.

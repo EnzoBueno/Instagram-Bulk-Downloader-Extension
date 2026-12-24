@@ -12,8 +12,8 @@ The objective is to maintain the existing functionality while improving reliabil
 - Saved posts and collection downloads.
 - Custom filename formatting.
 - Download history and duplicate detection.
-- JSON and CSV download history export.
-- Error handling and download recovery.
+- Local JSON and CSV history export and merge import.
+- Retry, pause and collection resume support with [known recovery limits](./TODO.md#download-integrity).
 - Consistent one-click download controls.
 
 ## Account-free use, external services, and diagnostics
@@ -35,22 +35,29 @@ The extension does not send automatic error reports or load recommended-extensio
 5. Select Load unpacked.
 6. Select the directory containing `manifest.json`.
 
-After updating the project, reload the extension and refresh any open Instagram tabs.
+For updates, keep the same unpacked directory and Chrome profile to preserve access to existing preferences and history. Reload the extension and refresh open Instagram tabs after downloads finish.
 
-## Development roadmap
+## Development status
 
-- [ ] Improve download history storage and persistence.
-- [ ] Implement configurable quick-download destinations.
-- [ ] Format the existing minified JavaScript.
-- [ ] Document the application architecture.
-- [ ] Reconstruct descriptive function and variable names.
-- [ ] Separate application logic into maintainable modules.
-- [ ] Introduce automated regression tests.
-- [ ] Establish a reproducible build system.
+The unpacked extension remains the runtime baseline. First-party bundles have been formatted and key identifiers reconstructed for filenames, preferences, download scheduling, retries, resume and file processing. Recent changes improved profile enumeration, history recovery and Highlight selection. Bulk audio-only processing remains available in the code after removal of the standalone music button.
 
-## Development strategy
+The next reconstruction target is Instagram media discovery and pagination. Source extraction and a build that compiles those modules are still ahead. See the [architecture map](./ARCHITECTURE.md) and [prioritized backlog](./TODO.md).
 
-The project prioritizes incremental refactoring over a complete rewrite. Existing functionality should be preserved, with changes introduced and tested independently.
+## Development checks
+
+Run from the repository root with Node.js and npm. If PowerShell blocks `npm.ps1`, use `npm.cmd` for these commands.
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+The tests use synthetic data and mocked browser APIs. Both the build test and the copy-only build replace generated `dist/` contents. The build checks the distribution map, references, script registration and byte parity. It copies the recovered runtime without compiling it.
+
+For identifier-only changes, also run `npm run audit -- --base HEAD injects/index.js` before committing, adjusting the baseline and paths to match the work. See [audit limits](./ARCHITECTURE.md#identifier-renaming-audit-tooling).
+
+Test `dist/` in a separate disposable Chrome profile. Loading from another path can change the unpacked extension ID and isolate its storage. Keep the existing installation and its profile in place. Follow the [browser checks](./ARCHITECTURE.md#automated-reproduction) and stop on authentication restrictions or rate limits.
 
 ## Attribution
 
