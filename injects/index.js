@@ -7494,18 +7494,18 @@
               ? media.saveFolderPath
               : resolvedFolderName.length > 0 &&
                 (splitByCollection
-                  ? [resolvedFolderName, ...getInstagramCollectionFolderSegments()]
+                  ? [resolvedFolderName, ...getInstagramCollectionFolderSegments(media.highlight)]
                   : [resolvedFolderName])
           );
         }
-        function getInstagramCollectionFolderSegments() {
+        function getInstagramCollectionFolderSegments(highlight = window.currentHighlight) {
           if (~window.location.href.indexOf("/highlights/")) {
             let highlightFolderName = sanitizeFolderName(
-              window.currentHighlight.name,
+              highlight.name,
             );
             return (
               0 === highlightFolderName.trim().length &&
-                (highlightFolderName = window.currentHighlight.id.replace(
+                (highlightFolderName = highlight.id.replace(
                   "highlight",
                   "",
                 )),
@@ -8420,6 +8420,7 @@
             } = t.useContext(DownloadSettingsContext),
             { requestDirPicker: requestDirPicker } = useDirectoryPicker(),
             [isLoading, setIsLoading] = t.useState(!0),
+            [loadError, setLoadError] = t.useState(""),
             [mediaItems, setMediaItems] = t.useState([]),
             [selectedMediaIds, setSelectedMediaIds] = t.useState([]),
             downloadedMediaIdsRef = t.useRef([]),
@@ -8427,7 +8428,7 @@
             isPartialSelection = t.useMemo(() => selectedMediaIds.length > 0 && selectedMediaIds.length < mediaItems.length, [selectedMediaIds, mediaItems]),
             isAllSelected = t.useMemo(() => selectedMediaIds.length === mediaItems.length, [selectedMediaIds, mediaItems]);
           async function downloadSelectedMedia() {
-            requestDirPicker().then(async (selectedDirectory) => {
+            return requestDirPicker().then(async (selectedDirectory) => {
               if (selectedDirectory) {
                 resetDuplicateFilenameCounts();
                 const mediaItemsToDownload = mediaItems.filter((media) => selectedMediaIds.includes(media.id));
@@ -8453,32 +8454,53 @@
             });
           }
           function toggleMediaSelection(mediaId, isSelected) {
-            if (isSelected) selectedMediaIds.push(mediaId);
-            else {
-              const selectedIndex = selectedMediaIds.indexOf(mediaId);
-              selectedMediaIds.splice(selectedIndex, 1);
-            }
-            setSelectedMediaIds([...selectedMediaIds]);
+            setSelectedMediaIds(ids => isSelected
+              ? ids.includes(mediaId) ? ids : [...ids, mediaId]
+              : ids.filter(id => id !== mediaId));
           }
           function toggleAllMediaSelection(event) {
             setSelectedMediaIds(event.target.checked ? mediaItems.map((media) => media.id) : []);
           }
           return (
             t.useEffect(() => {
-              isLoading || setSelectedMediaIds(mediaItems.map((media) => media.id));
-            }, [isLoading]),
-            t.useEffect(() => {
+              const query = fetchQueryRef.current;
+              let active = true;
+              setIsLoading(true);
+              setLoadError("");
+              setMediaItems([]);
+              setSelectedMediaIds([]);
+              downloadedMediaIdsRef.current = [];
+              function finish(items, error = "") {
+                if (!active || query !== fetchQueryRef.current) return;
+                active = false;
+                clearTimeout(timer);
+                setMediaItems(items);
+                setSelectedMediaIds(items.map(media => media.id));
+                setLoadError(error);
+                setIsLoading(false);
+              }
+              const timer = setTimeout(() => finish([], "Loading media timed out."), 30000);
               (async () => {
-                if ((setIsLoading(!0), fetchQueryRef.current)) {
-                  const { items: queryResult } = await fetchQueryRef.current({ nextParams: null });
-                  (setMediaItems(queryResult), setIsLoading(!1));
+                try {
+                  const result = await query({ nextParams: null });
+                  if (!Array.isArray(result?.items) || !result.items.every(isUsableMediaRecord))
+                    throw new Error("Invalid selection response");
+                  finish(result.items);
+                } catch (error) {
+                  finish([], isAuthenticationRestriction(error) || isInstagramRateLimitError(error)
+                    ? getUserFacingErrorMessage(errorText(error))
+                    : "Could not load media for selection.");
                 }
               })();
+              return () => {
+                active = false;
+                clearTimeout(timer);
+              };
             }, [fetchQueryRef.current]),
             r.jsx(Ur, {
               title: "Select to Download",
               footer: r.jsx(n.Button, {
-                disabled: 0 === selectedMediaIds.length,
+                disabled: isLoading || !selectedMediaIds.length,
                 type: "primary",
                 onClick: () => downloadSelectedMedia(),
                 children: "Select a Folder to Download",
@@ -8493,7 +8515,11 @@
                     },
                     children: r.jsx(n.Spin, {}),
                   })
-                : r.jsxs(n.Row, {
+                : loadError
+                  ? r.jsx(n.Alert, { type: "error", message: loadError })
+                  : !mediaItems.length
+                    ? r.jsx("div", { role: "status", children: "No media available." })
+                    : r.jsxs(n.Row, {
                     gutter: [12, 12],
                     style: {
                       maxHeight: 400,
@@ -8523,6 +8549,10 @@
                                 borderRadius: 4,
                               },
                               children: [
+                                media.isVideo && r.jsx("span", {
+                                  style: { position: "absolute", right: 6, bottom: 6, zIndex: 2, color: "white", background: "#000a", padding: "2px 6px" },
+                                  children: "Video",
+                                }),
                                 r.jsx("div", {
                                   style: {
                                     position: "absolute",
@@ -8530,7 +8560,7 @@
                                     top: 0,
                                     bottom: 0,
                                     right: 0,
-                                    backgroundImage: `url(${media.thumbnail})`,
+                                    backgroundImage: `url("${media.thumbnail}")`,
                                     backgroundPosition: "center",
                                     backgroundSize: "contain",
                                     backgroundRepeat: "no-repeat",
@@ -8547,6 +8577,7 @@
                                     zIndex: 2,
                                   },
                                   children: r.jsx(n.Checkbox, {
+                                    "aria-label": `${media.isVideo ? "Video" : "Image"} ${media.id}`,
                                     checked: selectedMediaIds.includes(media.id),
                                     onChange: (event) => toggleMediaSelection(media.id, event.target.checked),
                                   }),
@@ -8563,6 +8594,7 @@
                                       justifyContent: "center",
                                       alignItems: "center",
                                       backgroundColor: "rgba(0,0,0,0.4)",
+                                      pointerEvents: "none",
                                       zIndex: 3,
                                     },
                                     children: r.jsx(a.CheckOutlined, {
@@ -19244,113 +19276,6 @@
             document.addEventListener("keydown", Dp),
             window.addEventListener("esuitContextMenuDownload", kp));
         }
-        function AudioDownloadButton(props) {
-          const { messageApi: messageApi } = t.useContext(L),
-            [isDownloading, setIsDownloading] = t.useState(!1);
-          async function downloadAudio() {
-            setIsDownloading(!0);
-            try {
-              resetDuplicateFilenameCounts();
-              const mediaItems = await yo(props.postId),
-                savedSettings = await pe().send("getUIMemoSettings"),
-                media = mediaItems.find((item) => item.isVideo);
-              if (!media) return void messageApi.warning("No video found in this post");
-              if (!media.audioUrl && !media.hightestSource?.audio)
-                return void messageApi.warning("No audio available for this reel");
-              const isDirect = !!window[selectedDirectoryHandleWindowKey];
-              (await generateAndSaveMedia({
-                index: 1,
-                photo: media,
-                filenameFormats: savedSettings.filenameFormats,
-                formatType: savedSettings.formatType,
-                isGenFolder: savedSettings.isGenFolder,
-                isSplitFolder: savedSettings.isSplitFolder,
-                folderName: void 0,
-                isDirect: !isDirect,
-                isAudioOnly: !0,
-              }),
-                messageApi.success("Audio download successful"));
-            } catch (error) {
-              (console.error("[ESUIT] Audio download error:", error),
-                messageApi.error("Audio download failed"));
-            } finally {
-              setIsDownloading(!1);
-            }
-          }
-          return r.jsx("div", {
-            className: "download-single-button",
-            children: isDownloading
-              ? r.jsx("div", {
-                  style: {
-                    width: 40,
-                    display: "flex",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    alignItems: "center",
-                  },
-                  children: r.jsx(n.Spin, {}),
-                })
-              : r.jsx(n.Tooltip, {
-                  autoAdjustOverflow: !1,
-                  title: "Download audio only",
-                  placement: "bottom",
-                  children: r.jsxs("svg", {
-                    onClick: downloadAudio,
-                    style: {
-                      width: 24,
-                      height: 24,
-                      display: "block",
-                      margin: "0 8px",
-                      cursor: "pointer",
-                    },
-                    viewBox: "0 0 100 100",
-                    xmlns: "http://www.w3.org/2000/svg",
-                    children: [
-                      r.jsx("defs", {
-                        children: r.jsxs("linearGradient", {
-                          id: "esuit-audio-grad",
-                          x1: "0%",
-                          y1: "0%",
-                          x2: "100%",
-                          y2: "100%",
-                          children: [
-                            r.jsx("stop", {
-                              offset: "0%",
-                              stopColor: "#4FC3F7",
-                            }),
-                            r.jsx("stop", {
-                              offset: "50%",
-                              stopColor: "#AB47BC",
-                            }),
-                            r.jsx("stop", {
-                              offset: "100%",
-                              stopColor: "#FF6090",
-                            }),
-                          ],
-                        }),
-                      }),
-                      r.jsx("circle", {
-                        cx: "50",
-                        cy: "50",
-                        r: "48",
-                        fill: "url(#esuit-audio-grad)",
-                      }),
-                      r.jsx("path", {
-                        d: "M65 25v33a11 11 0 1 1-6-9.8V35H47v27a11 11 0 1 1-6-9.8V25h24z",
-                        fill: "white",
-                        fillRule: "evenodd",
-                      }),
-                    ],
-                  }),
-                }),
-          });
-        }
-        function jp(e) {
-          return X()
-            ? r.jsx(te, { children: r.jsx(AudioDownloadButton, { postId: e.postId }) })
-            : null;
-        }
-        const Mp = t.memo(jp, (e, t) => e.postId === t.postId);
         function createIndividualDownloadActions(downloadActions) {
           const { messageApi: messageApi } = t.useContext(L);
           async function downloadPost(postId, selectedMediaIndex) {
@@ -19391,6 +19316,36 @@
           return { directDownload: downloadPost, downloadPhoto: downloadPhoto };
         }
         const Pp = "PolarisInstapi";
+        async function loadHighlightItems(reelId) {
+          const pathId = window.location.pathname.match(/\/highlights\/(\d+)/)?.[1];
+          const id = pathId ? "highlight:" + pathId : reelId;
+          if (!id) throw new Error("Missing reel ID");
+          const response = await window.___xf(Pp).apiGet("/api/v1/feed/reels_media/", {
+            query: { reel_ids: [id] },
+          });
+          const data = response?.data ?? response;
+          if (!data || data.status === "fail" || data.errors?.length)
+            throw new Error("Highlight request failed");
+          const reels = data.reels ?? data.reels_media;
+          if (!reels || typeof reels !== "object") throw new Error("Missing reel list");
+          const key = String(id).replace(/^highlight:/, "");
+          const entries = Object.entries(reels);
+          if (!entries.length) return [];
+          const match = entries.find(([name, reel]) =>
+            String(reel?.id ?? (Array.isArray(reels) ? "" : name)).replace(/^highlight:/, "") === key);
+          const reel = match?.[1] ?? (Array.isArray(reels) && entries.length === 1 &&
+            reels[0]?.id == null ? reels[0] : null);
+          if (!Array.isArray(reel?.items)) throw new Error("Missing current reel items");
+          const highlight = { id: key, name: reel.title || key };
+          const items = wo(reel.items.map(media => ({
+            ...media,
+            pk: media?.pk ?? media?.id,
+            authorName: reel.user?.username ?? media?.user?.username ?? "",
+            fullName: reel.user?.full_name ?? media?.user?.full_name ?? "",
+          })));
+          if (reel.items.length && !items.length) throw new Error("No usable reel media");
+          return items.map(media => ({ ...media, highlight }));
+        }
         function HighlightDownloadControls(props) {
           const dialogRef = t.useRef(null),
             {
@@ -19446,29 +19401,8 @@
             }
             messageApi.success("Download Successful");
           }
-          async function fetchHighlightMedia() {
-            const apiResponse = await window
-                .___xf(Pp)
-                .apiGet("/api/v1/feed/reels_media/", {
-                  query: { reel_ids: [props.reelId] },
-                }),
-              reels = Object.values(apiResponse.data.reels);
-            let mediaItems = [];
-            return (
-              reels.map((reel) => {
-                mediaItems.push(
-                  ...wo(
-                    reel.items.map((media) => ({
-                      ...media,
-                      authorName: e.get(reel, "user.username"),
-                      fullName: e.get(reel, "user.full_name"),
-                    })),
-                  ),
-                );
-              }),
-              (mediaItems = mediaItems.flat()),
-              mediaItems
-            );
+          function fetchHighlightMedia() {
+            return loadHighlightItems(props.reelId);
           }
           return r.jsxs("div", {
             style: {
@@ -19736,11 +19670,6 @@
                   style: { marginTop: i ? 24 : 0 },
                   children: r.jsx(Vp, { isReel: i || o, postId: n }),
                 }),
-                (i || o) &&
-                  r.jsx("div", {
-                    style: { marginTop: i ? 24 : 0 },
-                    children: r.jsx(Mp, { postId: n }),
-                  }),
               ],
             });
           }),
@@ -19756,7 +19685,6 @@
                   children: [
                     r.jsx(r.Fragment, { children: t.lastCmp }),
                     r.jsx(Vp, { postId: n }),
-                    r.jsx(Mp, { postId: n }),
                   ],
                 })
               : t.lastCmp;
