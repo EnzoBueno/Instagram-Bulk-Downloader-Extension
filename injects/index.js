@@ -9933,43 +9933,43 @@
           }
           return { video: n, audio: t };
         }
-        const mo = "PolarisInstapi",
-          vo = "PolarisMediaConstants";
-        async function yo(t) {
+        const mediaApiModuleName = "PolarisInstapi",
+          mediaConstantsModuleName = "PolarisMediaConstants";
+        async function fetchInstagramMediaDetails(mediaId) {
           try {
-            const n = await window.___xf(mo).apiGet(`/api/v1/media/${t}/info/`);
-            return wo(
-              e.get(n, "data.items", []).map((t) => ({
-                ...t,
-                authorName: e.get(t, "user.username"),
-                fullName: e.get(t, "user.full_name"),
+            const response = await window.___xf(mediaApiModuleName).apiGet(`/api/v1/media/${mediaId}/info/`);
+            return normalizeInstagramMediaList(
+              e.get(response, "data.items", []).map((item) => ({
+                ...item,
+                authorName: e.get(item, "user.username"),
+                fullName: e.get(item, "user.full_name"),
               })),
             );
-          } catch (e) {
+          } catch (error) {
             __esuitLogRequestFailure(
-              `/api/v1/media/${t}/info/`,
+              `/api/v1/media/${mediaId}/info/`,
               "media_metadata_retrieval",
-              t,
-              e,
+              mediaId,
+              error,
             );
-            throw e;
+            throw error;
           }
         }
-        function isUsableMediaRecord(e) {
+        function isUsableMediaRecord(media) {
           return (
-            !!e &&
-            "object" == typeof e &&
-            (("string" == typeof e.id && e.id.length > 0) ||
-              ("number" == typeof e.id && Number.isFinite(e.id))) &&
-            "string" == typeof e.uri &&
-            e.uri.length > 0
+            !!media &&
+            "object" == typeof media &&
+            (("string" == typeof media.id && media.id.length > 0) ||
+              ("number" == typeof media.id && Number.isFinite(media.id))) &&
+            "string" == typeof media.uri &&
+            media.uri.length > 0
           );
         }
-        function wo(e) {
-          const t = [];
-          if (!Array.isArray(e))
+        function normalizeInstagramMediaList(rawItems) {
+          const mediaItems = [];
+          if (!Array.isArray(rawItems))
             throw new TypeError("Media normalization expected an array.");
-          for (const raw of e) {
+          for (const raw of rawItems) {
             if (!raw || "object" != typeof raw) {
               console.warn(
                 "Skipping malformed media record during normalization.",
@@ -9978,7 +9978,7 @@
             }
             let normalized;
             try {
-              normalized = xo(raw);
+              normalized = normalizeInstagramMediaItem(raw);
             } catch (error) {
               console.warn(
                 "Skipping malformed media record during normalization.",
@@ -9996,84 +9996,84 @@
                 );
                 continue;
               }
-              t.push(media);
+              mediaItems.push(media);
             }
           }
-          return t;
+          return mediaItems;
         }
-        function xo(t) {
+        function normalizeInstagramMediaItem(item) {
           window.itemMediaTypes ||
-            (window.itemMediaTypes = window.___xf(vo).MediaTypes);
-          const n = window.itemMediaTypes,
-            r = t.media_type,
-            i = e.get(t, "carousel_media", []);
-          if ([n.VIDEO].includes(r)) {
-            const n = e.get(t, "image_versions2.candidates", []);
-            if (0 === n.length) return;
-            const r = _o(n) ?? "",
-              i = _o(e.get(t, "video_versions", [])),
-              { video: o, audio: a } = po(t.video_dash_manifest ?? null),
-              s = o && a ? { video: o, audio: a } : void 0,
-              l =
+            (window.itemMediaTypes = window.___xf(mediaConstantsModuleName).MediaTypes);
+          const mediaTypes = window.itemMediaTypes,
+            mediaType = item.media_type,
+            carouselItems = e.get(item, "carousel_media", []);
+          if ([mediaTypes.VIDEO].includes(mediaType)) {
+            const posterCandidates = e.get(item, "image_versions2.candidates", []);
+            if (0 === posterCandidates.length) return;
+            const thumbnailUrl = selectMediaSourceUrl(posterCandidates) ?? "",
+              videoUrl = selectMediaSourceUrl(e.get(item, "video_versions", [])),
+              { video: videoStream, audio: audioStream } = po(item.video_dash_manifest ?? null),
+              pairedStreams = videoStream && audioStream ? { video: videoStream, audio: audioStream } : void 0,
+              audioUrl =
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.original_sound_info.progressive_download_url",
                 ) ||
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.music_info.music_asset_info.progressive_download_url",
                 ) ||
                 void 0,
-              c =
+              audioTitle =
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.original_sound_info.original_audio_title",
                 ) ||
-                e.get(t, "clips_metadata.music_info.music_asset_info.title") ||
+                e.get(item, "clips_metadata.music_info.music_asset_info.title") ||
                 void 0;
             return {
-              id: t.pk,
-              thumbnail: r,
-              uri: i,
-              authorName: t.authorName,
-              fullName: t.fullName,
-              code: t.code,
+              id: item.pk,
+              thumbnail: thumbnailUrl,
+              uri: videoUrl,
+              authorName: item.authorName,
+              fullName: item.fullName,
+              code: item.code,
               isVideo: !0,
-              createdAt: t.taken_at,
+              createdAt: item.taken_at,
               status: "waiting",
               carouselIndex: 1,
-              hightestSource: s,
-              audioUrl: l,
-              audioTitle: c,
+              hightestSource: pairedStreams,
+              audioUrl: audioUrl,
+              audioTitle: audioTitle,
             };
           }
-          if ([n.CAROUSEL_V2].includes(r)) {
-            if (!Array.isArray(i) || 0 === i.length) return;
-            return i
-              .map((n, r) => {
-                if (!n || "object" != typeof n) {
+          if ([mediaTypes.CAROUSEL_V2].includes(mediaType)) {
+            if (!Array.isArray(carouselItems) || 0 === carouselItems.length) return;
+            return carouselItems
+              .map((child, childIndex) => {
+                if (!child || "object" != typeof child) {
                   console.warn("Skipping malformed carousel media record.");
                   return null;
                 }
                 try {
-                  const { video: i, audio: o } = po(
-                      n.video_dash_manifest ?? null,
+                  const { video: childVideoStream, audio: childAudioStream } = po(
+                      child.video_dash_manifest ?? null,
                     ),
-                    a = i && o ? { video: i, audio: o } : void 0,
-                    media = xo({
-                      ...n,
-                      ...e.pick(t, ["taken_at", "code"]),
-                      authorName: t.authorName,
-                      fullName: t.fullName,
-                      hightestSource: a,
+                    childStreams = childVideoStream && childAudioStream ? { video: childVideoStream, audio: childAudioStream } : void 0,
+                    media = normalizeInstagramMediaItem({
+                      ...child,
+                      ...e.pick(item, ["taken_at", "code"]),
+                      authorName: item.authorName,
+                      fullName: item.fullName,
+                      hightestSource: childStreams,
                     });
                   if (!media) {
                     console.warn("Skipping malformed carousel media record.", {
-                      id: n.pk ?? n.id ?? null,
+                      id: child.pk ?? child.id ?? null,
                     });
                     return null;
                   }
-                  return { ...media, carouselIndex: r + 1 };
+                  return { ...media, carouselIndex: childIndex + 1 };
                 } catch (error) {
                   console.warn(
                     "Skipping malformed carousel media record.",
@@ -10084,52 +10084,52 @@
               })
               .filter(Boolean);
           }
-          if ([n.IMAGE].includes(r)) {
-            const n = e.get(t, "image_versions2.candidates", []);
-            if (0 === n.length) return;
-            const r = _o(n),
-              i = bo(n),
-              { video: o, audio: a } = po(t.video_dash_manifest ?? null),
-              s = o && a ? { video: o, audio: a } : void 0;
+          if ([mediaTypes.IMAGE].includes(mediaType)) {
+            const imageCandidates = e.get(item, "image_versions2.candidates", []);
+            if (0 === imageCandidates.length) return;
+            const imageUrl = selectMediaSourceUrl(imageCandidates),
+              thumbnailUrl = selectThumbnailUrl(imageCandidates),
+              { video: videoStream, audio: audioStream } = po(item.video_dash_manifest ?? null),
+              pairedStreams = videoStream && audioStream ? { video: videoStream, audio: audioStream } : void 0;
             return {
-              id: t.pk,
-              thumbnail: i,
-              uri: r,
-              code: t.code,
-              authorName: t.authorName,
-              fullName: t.fullName,
+              id: item.pk,
+              thumbnail: thumbnailUrl,
+              uri: imageUrl,
+              code: item.code,
+              authorName: item.authorName,
+              fullName: item.fullName,
               isVideo: !1,
-              createdAt: t.taken_at,
+              createdAt: item.taken_at,
               status: "waiting",
               carouselIndex: 1,
-              hightestSource: s,
+              hightestSource: pairedStreams,
             };
           }
         }
-        function bo(e) {
-          return e.sort((e, t) => {
-            let n = e.width * e.height,
-              r = t.width * t.height;
-            return e.width === e.height && t.width === t.height
-              ? n - r
-              : e.width === e.height
+        function selectThumbnailUrl(candidates) {
+          return candidates.sort((left, right) => {
+            let leftArea = left.width * left.height,
+              rightArea = right.width * right.height;
+            return left.width === left.height && right.width === right.height
+              ? leftArea - rightArea
+              : left.width === left.height
                 ? -1
-                : t.width === t.height
+                : right.width === right.height
                   ? 1
-                  : n - r;
+                  : leftArea - rightArea;
           })[0].url;
         }
-        function _o(e) {
-          return e.sort((e, t) => {
-            let n = e.width * e.height,
-              r = t.width * t.height;
-            return e.width === e.height && t.width === t.height
-              ? r - n
-              : e.width === e.height
+        function selectMediaSourceUrl(candidates) {
+          return candidates.sort((left, right) => {
+            let leftArea = left.width * left.height,
+              rightArea = right.width * right.height;
+            return left.width === left.height && right.width === right.height
+              ? rightArea - leftArea
+              : left.width === left.height
                 ? 1
-                : t.width === t.height
+                : right.width === right.height
                   ? -1
-                  : r - n;
+                  : rightArea - leftArea;
           })[0].url;
         }
         function Co(i) {
@@ -10158,7 +10158,7 @@
                   return (
                     l.map((t) => {
                       c.push(
-                        ...wo(
+                        ...normalizeInstagramMediaList(
                           t.items.map((n) => ({
                             ...n,
                             authorName: e.get(t, "user.username"),
@@ -10247,7 +10247,7 @@
                 f = e.get(l, "data.media_grid.rank_token", "");
               return {
                 ifHaveMore: u,
-                items: wo(
+                items: normalizeInstagramMediaList(
                   c.map((e) => ({
                     ...e,
                     authorName: e.user.username,
@@ -10307,7 +10307,7 @@
               const f = connection.edges.map((edge) => ({ ...edge.node, authorName: u, fullName: d }));
               return {
                 ifHaveMore: h,
-                items: wo(f),
+                items: normalizeInstagramMediaList(f),
                 nextParams: { endCursor: g },
                 needSavedCursor: h ? g : l?.after,
               };
@@ -10428,7 +10428,7 @@
           const { graphqlRequest: t } = vt({ projectId: h });
           async function fetchReelDetails(state) {
             const batch = state.needFetchInfoIds.slice(0, 5),
-              results = await Promise.allSettled(batch.map((id) => yo(id))),
+              results = await Promise.allSettled(batch.map((id) => fetchInstagramMediaDetails(id))),
               restricted = results.find(
                 (result) =>
                   "rejected" === result.status &&
@@ -10652,7 +10652,7 @@
                 l = e.get(o, "next_max_id");
               return {
                 ifHaveMore: s,
-                items: wo(a).map(
+                items: normalizeInstagramMediaList(a).map(
                   (e) => ((e.saveFolderPath = ["Saved", "All Posts"]), e),
                 ),
                 nextParams: { maxId: l },
@@ -10684,7 +10684,7 @@
                 d = e.get(l, "next_max_id");
               return {
                 ifHaveMore: u,
-                items: wo(c).map((e) => ({
+                items: normalizeInstagramMediaList(c).map((e) => ({
                   ...e,
                   saveFolderPath: [
                     "Saved",
@@ -10746,7 +10746,7 @@
                     );
                   let i = [t];
                   try {
-                    i = await yo(t.id);
+                    i = await fetchInstagramMediaDetails(t.id);
                   } catch (g) {
                     (console.error(g, t), (t.status = "error"));
                   }
@@ -10793,7 +10793,7 @@
                 ),
                 h = u.map((e) => {
                   const t = e.node,
-                    n = bo(t?.image_versions2?.candidates ?? []);
+                    n = selectThumbnailUrl(t?.image_versions2?.candidates ?? []);
                   return {
                     id: t.id,
                     thumbnail: n,
@@ -11115,7 +11115,7 @@
               )
                 return { ifHaveMore: !1, items: [], nextParams: !1 };
               const n = window.__tmpSelectedIds.shift(),
-                r = await yo(n);
+                r = await fetchInstagramMediaDetails(n);
               return {
                 ifHaveMore: window.__tmpSelectedIds.length > 0,
                 items: r,
@@ -19214,7 +19214,7 @@
                 });
                 const mediaId = Tp(postShortcode),
                   savedSettings = await pe().send("getUIMemoSettings"),
-                  mediaItems = await yo(mediaId),
+                  mediaItems = await fetchInstagramMediaDetails(mediaId),
                   isDirect = !!window[selectedDirectoryHandleWindowKey];
                 for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
                   const media = mediaItems[mediaIndex];
@@ -19280,7 +19280,7 @@
           const { messageApi: messageApi } = t.useContext(L);
           async function downloadPost(postId, selectedMediaIndex) {
             downloadActions.setIsDownloading(!0);
-            let mediaItems = await yo(postId);
+            let mediaItems = await fetchInstagramMediaDetails(postId);
             const savedSettings = await pe().send("getUIMemoSettings");
             void 0 !== selectedMediaIndex && (mediaItems = [mediaItems[selectedMediaIndex]]);
             for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
@@ -19337,7 +19337,7 @@
             reels[0]?.id == null ? reels[0] : null);
           if (!Array.isArray(reel?.items)) throw new Error("Missing current reel items");
           const highlight = { id: key, name: reel.title || key };
-          const items = wo(reel.items.map(media => ({
+          const items = normalizeInstagramMediaList(reel.items.map(media => ({
             ...media,
             pk: media?.pk ?? media?.id,
             authorName: reel.user?.username ?? media?.user?.username ?? "",
@@ -19522,7 +19522,7 @@
                 view: DownloadDialogView.SELECT_TO_DOWNLOAD,
                 fetchQuery: async () => ({
                   ifHaveMore: !1,
-                  items: await yo(e.postId),
+                  items: await fetchInstagramMediaDetails(e.postId),
                   nextParams: !0,
                 }),
               });

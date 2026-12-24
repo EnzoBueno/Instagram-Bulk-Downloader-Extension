@@ -41,7 +41,7 @@ For updates, keep the same unpacked directory and Chrome profile to preserve acc
 
 The unpacked extension remains the runtime baseline. First-party bundles have been formatted and key identifiers reconstructed for filenames, preferences, download scheduling, retries, resume and file processing. Recent changes improved profile enumeration, history recovery and Highlight selection. Bulk audio-only processing remains available in the code after removal of the standalone music button.
 
-The next reconstruction target is Instagram media discovery and pagination. Source extraction and a build that compiles those modules are still ahead. See the [architecture map](./ARCHITECTURE.md) and [prioritized backlog](./TODO.md).
+Media detail retrieval, normalization and carousel conversion now have descriptive names and synthetic regression coverage. The next reconstruction target is profile Posts and Reels pagination. Source extraction and a build that compiles those modules are still ahead. See the [architecture map](./ARCHITECTURE.md) and [prioritized backlog](./TODO.md).
 
 ## Development checks
 

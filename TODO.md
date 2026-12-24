@@ -32,7 +32,7 @@ For Chrome verification use a disposable profile and an authorized, stable test 
 
 Work in [injects/index.js](./injects/index.js) unless otherwise indicated. Names below identify current bindings. Verify scope before renaming. Preserve public properties, serialized fields, route selection and request timing.
 
-1. **Phase 4D.1 — Media discovery.** Trace `yo` (detail retrieval), `wo` (list normalization) and `xo` (individual and carousel conversion). Add fixtures for malformed responses, stable IDs, child order and author metadata. Existing profile tests substitute normalized media.
+1. **Phase 4D.1 — Media discovery (complete).** [Discovery tests](./tests/media-discovery.test.mjs) cover raw responses, IDs, candidate selection, audio metadata, child order and author fields. Follow up during recovery testing on records dropped before queue accounting.
 2. **Phase 4D.2 — Profile pagination.** Reconstruct `Do` (Posts), `ko` (Reels) and their local bindings around `fetchCombinedProfileTimeline`. Capture first, intermediate, terminal and restricted pages, pending detail IDs and deduplication across restart.
 3. **Phase 4D.3 — Remaining adapters.** Map `Io` and `jo` (Saved), `Mo` (tagged), `Fo` (hashtag), Story and Highlight discovery. Document each route’s token, continuation and terminal result. Trace the shared GraphQL adapter `vt` separately from React/Relay hooks.
 4. **Phase 4E — Background services.** Trace message routing, locking and storage helpers in [the worker](./assets/index.ts-qnr4TIc5.js) and shared runtime. Test errors and acknowledgements across the page/worker boundary.

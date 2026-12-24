@@ -157,6 +157,24 @@ Mocked runtime checks against the extracted worker handlers found no subscriptio
 
 For reconstruction, isolate account transport and customer persistence from feature policy, and isolate both from `app-3.0.0` settings. Removing only account UI will not remove background revalidation: feature initialization and download feature-consumption paths can still invoke it. Removing or bypassing feature management can change optional setting limits, upgrade/free-trial prompts, and download-time behavior. Defer production changes until all three boundaries have independent mocked tests; preserve account-free core downloads and the existing memo-settings, download-history, and resume behavior.
 
+## Phase 4D.1 — Instagram media discovery
+
+The following bindings in [injects/index.js](./injects/index.js) were renamed against `1925da1`. The detail loader is shared by individual actions, shortcuts, selection, tagged posts and Reel detail batches. Listing adapters and Highlights can call the normalizer directly.
+
+| Previous | Current | Contract |
+| --- | --- | --- |
+| `yo` | `fetchInstagramMediaDetails` | Calls the page’s PolarisInstapi media info endpoint, reads `data.items` and maps user names. Missing items default to an empty array. Exceptions are logged locally and rethrown to the caller. |
+| `wo` | `normalizeInstagramMediaList` | Requires an array, flattens converted carousel children and skips invalid records or individual conversion errors with warnings. |
+| `xo` | `normalizeInstagramMediaItem` | Uses cached Polaris media types to convert an image, video or carousel. Emits `waiting` items with `createdAt` from `taken_at`. |
+| `_o` | `selectMediaSourceUrl` | Prefers non-square candidates, then larger area within each shape group. Used for the main URI and video poster. |
+| `bo` | `selectThumbnailUrl` | Prefers square candidates, then smaller area within each group. Used for image thumbnails and tagged previews. |
+
+The converter sets `id` from `pk`. `isUsableMediaRecord` requires a nonempty string or finite numeric ID and a nonempty string URI. Highlight loading explicitly fills a missing `pk` from `id` first. Carousels retain child IDs and one-based positions even across skipped children. They inherit parent author fields and any parent code and timestamp. Ordinary items use index 1.
+
+Both URL selectors sort input arrays in place. Videos require poster candidates. Empty video versions can throw during selection. Normalization can therefore drop a record before it reaches queue counters or failure reporting. The existing `po` parser supplies DASH streams. Only paired streams populate `hightestSource` (existing spelling). Original sound URL and title each take precedence over their music equivalents.
+
+[Discovery tests](./tests/media-discovery.test.mjs) exercise the recovered functions with synthetic raw records and mocked page modules, utility helpers and DASH results. Profile adapter tests still substitute normalized records. Live response shapes, actual DASH parsing and browser integration remain separate checks.
+
 ## File management and media processing reconstruction
 
 The file pipeline starts in [injects/index.js](./injects/index.js). Bulk and individual callers pass media and settings to `generateAndSaveMedia`. Preserve the existing fields `uri`, `thumbnail`, `id`, `authorName`, `isVideo`, `audioUrl`, `hightestSource` (existing spelling), `highlight` and `saveFolderPath`. Video sources can include `uri`, `segmentBase` and `codec`. The standalone music button was removed in `eaa33d2`. Bulk `AudioOnly` still uses this pipeline.
@@ -256,7 +274,7 @@ The Phase 4C Chrome report described whole posts missing after an interrupted pr
 
 ### Automated reproduction
 
-Run `npm ci`, `npm test` and `npm run build` from the root. The suites cover rename auditing, distribution, filenames, preferences, orchestration, error handling, cursor storage, history, media processing, Highlight selection and outbound privacy. Tests use synthetic data and local fixtures. The build test regenerates `dist/` and the audit tests create temporary Git repositories.
+Run `npm ci`, `npm test` and `npm run build` from the root. The suites cover rename auditing, distribution, filenames, preferences, orchestration, error handling, cursor storage, history, media discovery and processing, Highlight selection and outbound privacy. Tests use synthetic data and local fixtures. The build test regenerates `dist/` and the audit tests create temporary Git repositories.
 
 Run `node --check <file>` for every changed JavaScript file. For identifier-only work, also follow the [rename audit](#identifier-renaming-audit-tooling). Tests that extract bundle sections by source markers may need corresponding marker updates. Keep their behavior assertions intact during renaming.
 

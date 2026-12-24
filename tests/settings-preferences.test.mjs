@@ -275,7 +275,7 @@ function createApplicationHarness(handlers, events = []) {
     DownloadDirectoryPickerButton: "bulk-primary",
     Oe() {},
     waitForSeconds: async () => {},
-    yo: async () => [],
+    fetchInstagramMediaDetails: async () => [],
     generateAndSaveMedia: async () => {},
   });
 
@@ -547,7 +547,7 @@ test("settings edits persist through bulk start and remain available to both dow
   assert.deepEqual(bulkEvents, ["download-start"]);
 
   const individualOptions = [];
-  harness.context.yo = async () => [
+  harness.context.fetchInstagramMediaDetails = async () => [
     { id: "synthetic-media", uri: "https://cdn.example.test/photo.jpg" },
   ];
   harness.context.generateAndSaveMedia = async (options) => {

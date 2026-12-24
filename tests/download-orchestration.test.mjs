@@ -791,7 +791,7 @@ test("individual downloads use saved settings and process media sequentially", a
   const context = vm.createContext({
     t: { useContext: () => ({ messageApi }) },
     L: {},
-    yo: async () => [media("one"), media("two")],
+    fetchInstagramMediaDetails: async () => [media("one"), media("two")],
     pe: () => ({
       send: async (action) => {
         events.push(["message", action]);
@@ -896,7 +896,7 @@ function profileAdapter(request, details = async id => [media(id)]) {
       options.graphqlName.includes("Reels") ? "reels" : "posts",
       options.afterArgs({ after: "stale-template", showProductTagBadge: false }),
     ) }),
-    wo: items => items, yo: details,
+    normalizeInstagramMediaList: items => items, fetchInstagramMediaDetails: details,
     isUsableMediaRecord: item => Boolean(item?.id),
     isAuthenticationRestriction: error => error.status === 401,
     isHttp429Error: error => error.status === 429,
