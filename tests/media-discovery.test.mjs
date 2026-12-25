@@ -4,7 +4,7 @@ import test from "node:test";
 
 const source = readFileSync(new URL("../injects/index.js", import.meta.url), "utf8");
 const start = source.indexOf('const mediaApiModuleName = "PolarisInstapi"');
-const end = source.indexOf("function Co(", start);
+const end = source.indexOf("function BulkHighlightsButton(", start);
 assert.ok(start >= 0 && end > start);
 const load = Function("window", "e", "po", "__esuitLogRequestFailure", "console",
   source.slice(start, end) + "\nreturn { fetchDetails: fetchInstagramMediaDetails, normalize: normalizeInstagramMediaList };");

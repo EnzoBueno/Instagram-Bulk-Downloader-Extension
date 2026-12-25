@@ -292,7 +292,7 @@ function createApplicationHarness(handlers, events = []) {
      )}
      ${between(extensionSource, "function createBulkMediaDownloader() {", "async function generateAndSaveMedia(options) {")}
      ${between(extensionSource, "function BulkDownloadDialog() {", "function DownloadOptionsDialog() {")}
-     ${between(extensionSource, "function createIndividualDownloadActions(downloadActions) {", 'const Pp = "PolarisInstapi";')}
+     ${between(extensionSource, "function createIndividualDownloadActions(downloadActions) {", 'const reelApiModuleName = "PolarisInstapi";')}
      this.settingsProvider = DownloadSettingsProvider;
      this.bulkDownload = createBulkMediaDownloader;
      this.bulkStartDialog = BulkDownloadDialog;

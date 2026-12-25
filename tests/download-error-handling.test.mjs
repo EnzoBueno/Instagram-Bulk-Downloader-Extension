@@ -67,7 +67,7 @@ function createGraphQLRetryHarness(requestImplementation) {
     `${between(
       extensionSource,
       "async function requestGraphQLWithRetries(",
-      'const mt = "useCometRouterDispatcher"',
+      'const routerDispatcherModuleName = "useCometRouterDispatcher"',
     )}
      this.requestGraphQLWithRetries = requestGraphQLWithRetries;`,
     context,

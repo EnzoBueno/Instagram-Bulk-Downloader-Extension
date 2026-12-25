@@ -105,7 +105,7 @@ function extractFilenameCode() {
     between(
       extensionSource,
       "function createIndividualDownloadActions(downloadActions) {",
-      'const Pp = "PolarisInstapi";',
+      'const reelApiModuleName = "PolarisInstapi";',
     ),
     between(
       extensionSource,

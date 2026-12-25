@@ -808,7 +808,7 @@ test("individual downloads use saved settings and process media sequentially", a
     `${between(
       extensionSource,
       "function createIndividualDownloadActions(downloadActions) {",
-      'const Pp = "PolarisInstapi";',
+      'const reelApiModuleName = "PolarisInstapi";',
     )}
      this.createIndividualActions = createIndividualDownloadActions;`,
     context,
@@ -892,7 +892,7 @@ function profileAdapter(request, details = async id => [media(id)]) {
   const context = vm.createContext({
     Error, console, h: "synthetic", st: () => false,
     window: { location: { href: "https://example.test/" } },
-    vt: () => ({ graphqlRequest: options => request(
+    useInstagramGraphQLAdapter: () => ({ graphqlRequest: options => request(
       options.graphqlName.includes("Reels") ? "reels" : "posts",
       options.afterArgs({ after: "stale-template", showProductTagBadge: false }),
     ) }),
@@ -909,7 +909,7 @@ function profileAdapter(request, details = async id => [media(id)]) {
     __esuitLogRequestFailure() {},
   });
   vm.runInContext([
-    between(extensionSource, "function profileFailure(", 'const Oo = "PolarisInstapi"'),
+    between(extensionSource, "function profileFailure(", 'const savedApiModuleName = "PolarisInstapi"'),
     between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter("),
     "var fetchProfilePostsPage = createProfilePostsQueryAdapter().downloadProfilePostsQuery;",
     "var fetchProfileReelsPage = createProfileReelsQueryAdapter().downloadProfileReelsQuery;",

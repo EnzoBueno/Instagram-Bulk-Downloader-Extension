@@ -187,6 +187,23 @@ This identifier-only pass uses `7eaea64` as its baseline. The page adapters in [
 
 The Reels detail step keeps successful siblings. On a restriction it retains rejected IDs followed by the unrequested tail and signals a pause. The combined adapter records discovered media keys in `seen` before the scheduler applies quantity limits or writes files. A repeated ID can therefore be suppressed even when a previous write failed. Include failed writes and count limits in recovery tests before changing this contract.
 
+## Phase 4D.3 — Saved, tagged, hashtag and Story routes
+
+The identifier-only reconstruction uses `5463784` as its baseline. In [injects/index.js](./injects/index.js), `createInstagramCollectionQueryAdapter` selects the page query and derives the collection token. An empty token disables persistent cursor updates and removal. A route can still continue in memory.
+
+| Route and adapter | Collection token | Continuation and completion |
+| --- | --- | --- |
+| Saved All Posts and named collections — `createSavedQueryAdapter` (formerly `Io`) | Empty for All Posts, otherwise collection ID plus underscore and slug | A resume cursor overrides `nextParams.maxId`. The requested `max_id` is returned for replay. The next request uses `next_max_id` until `more_available` is false. |
+| Profile Saved — `listSavedCollections` (formerly `jo`) and the Saved adapter | Empty | Recursively list collection pages. An All Posts-only list uses the Saved feed. Otherwise start with the second list entry and traverse the filtered collections, resetting the inner cursor on each switch. The final collection returns its terminal page. An empty or filtered-out starting entry can break this assumption. |
+| Tagged profile — `createTaggedProfileQueryAdapter` (formerly `Mo`) | Profile ID plus `_tagged` | GraphQL returns a preview queue, an end cursor and a next-page flag. The requested `after` is the checkpoint. Consume one preview per call. After the last detail use the listing flag. History skips instead check the cursor and queue length, which can disagree with the flag. |
+| Hashtag search — `createHashtagQueryAdapter` (formerly `Fo`) | Sanitized search text | Combine grid layouts and deduplicate by ID within a page. Carry `next_max_id` and `rank_token` in memory. Only the incoming page parameter’s `next_max_id` is offered for checkpointing. The grid’s `has_more` controls completion. |
+| Story or single Highlight — `StoryReelControls`, `loadHighlightItems` | No collection checkpoint | The player hook extracts the reel ID. A numeric Highlight path overrides it for selection and download-all. A separate media hook supplies the current ID for direct download. Selection returns one terminal list. |
+| Bulk Highlights — `BulkHighlightsButton` (formerly `Co`) | Empty | The Highlights root supplies reel IDs. Fetch one reel per call and return the remaining array in `nextParams.highlights`. The last successful reel ends enumeration. |
+
+The shared `useInstagramGraphQLAdapter` (formerly `vt`) obtains the page router dispatcher and passes it with the Instagram host flag to `requestGraphQLWithRetries`. Its options parameter is unused. The tagged listing uses that wrapper. Tagged details, Saved, hashtag and reel media requests use Instagram page API modules directly. The Story player, current media and Highlights root hooks provide identifiers independently of the GraphQL wrapper.
+
+[Collection adapter tests](./tests/collection-adapters.test.mjs) exercise routing with mocked page APIs, React and normalized data. Two existing failures need separate fixes. Tagged detail rejection, including HTTP 429, is caught and returns an error-marked preview whose URI is the thumbnail. The scheduler receives no pause signal from that catch. Bulk Highlights shift the next ID out of a supplied continuation before awaiting the request. Retrying with the mutated array can omit that reel. These tests characterize current behavior. Update their expectations with the corresponding fixes.
+
 ## File management and media processing reconstruction
 
 The file pipeline starts in [injects/index.js](./injects/index.js). Bulk and individual callers pass media and settings to `generateAndSaveMedia`. Preserve the existing fields `uri`, `thumbnail`, `id`, `authorName`, `isVideo`, `audioUrl`, `hightestSource` (existing spelling), `highlight` and `saveFolderPath`. Video sources can include `uri`, `segmentBase` and `codec`. The standalone music button was removed in `eaa33d2`. Bulk `AudioOnly` still uses this pipeline.

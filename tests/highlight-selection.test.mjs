@@ -49,8 +49,8 @@ function dialog(apiGet) {
     },
   });
   vm.runInContext([
-    section("function isUsableMediaRecord(", "function Co(i)"),
-    section('const Pp = "PolarisInstapi"', "function HighlightDownloadControls("),
+    section("function isUsableMediaRecord(", "function BulkHighlightsButton("),
+    section('const reelApiModuleName = "PolarisInstapi"', "function HighlightDownloadControls("),
     section("function SelectMediaDownloadDialog(", "function DownloadDialog()"),
     section("function resolveMediaFolderSegments(", "function consumeMergingVideoFreeTry("),
   ].join("\n"), context);

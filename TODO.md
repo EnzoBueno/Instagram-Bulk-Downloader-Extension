@@ -4,6 +4,10 @@ Use [recovery evidence](./ARCHITECTURE.md#recovery-evidence) for the status of e
 
 ## Download integrity
 
+**First follow-up after Phase 4D.3.** Tagged detail failures can expose a thumbnail as a download candidate and swallow authentication or rate-limit errors. Propagate restrictions to the scheduler, retain the affected preview for explicit resume and verify that no file or history entry is produced for it. Test 401, 403 and 429 with queued siblings. Keep ordinary detail failures distinguishable from intentional skips.
+
+**Other adapter risks.** Preserve the current bulk Highlight ID when a later request rejects. Test retry with the same continuation. Exercise empty Saved lists and a filtered-out first named collection. Verify tagged history skips on terminal cursors and hashtag replay without a rank token. See the [route contracts](./ARCHITECTURE.md#phase-4d3--saved-tagged-hashtag-and-story-routes).
+
 1. **Verify the historical whole-post omission.** Chrome reproduced missing posts after interruption before `6b8ac53`. The suspected ordering has changed. Keep this open until a restart test accounts for every expected media ID, including carousel children.
 2. **Stop on restricted responses.** Ordinary media and segment fetches can consume HTTP error bodies as bytes. Validate status before decoding or writing, propagate authentication and rate-limit errors through probes and merge fallback, and stop scheduling requests. Coordinate cancellation of outstanding segments.
 3. **Preserve exact Saved pagination state.** A thrown restriction on a `/saved/` route still substitutes `true` for the continuation. The existing test records this bug. Change its expectation with the fix. Define recovery for Saved All Posts and the profile Saved tab, which lack a collection token.
@@ -34,7 +38,7 @@ Work in [injects/index.js](./injects/index.js) unless otherwise indicated. Names
 
 1. **Phase 4D.1 — Media discovery (complete).** [Discovery tests](./tests/media-discovery.test.mjs) cover raw responses, IDs, candidate selection, audio metadata, child order and author fields. Follow up during recovery testing on records dropped before queue accounting.
 2. **Phase 4D.2 — Profile pagination (complete).** Reconstructed Posts, Reels and combined-source bindings. Synthetic tests cover plain and structured cursors, malformed checkpoints, pending details and cross-source deduplication after simulated restart. Verify real interruption and storage behavior separately.
-3. **Phase 4D.3 — Remaining adapters.** Map `Io` and `jo` (Saved), `Mo` (tagged), `Fo` (hashtag), Story and Highlight discovery. Document each route’s token, continuation and terminal result. Trace the shared GraphQL adapter `vt` separately from React/Relay hooks.
+3. **Phase 4D.3 — Remaining adapters (complete).** Reconstructed Saved, tagged, hashtag, Story and Highlight discovery and the shared GraphQL wrapper. [Synthetic adapter tests](./tests/collection-adapters.test.mjs) cover pagination, selection and known failure behavior. Check live route hooks and folder naming separately in Chrome.
 4. **Phase 4E — Background services.** Trace message routing, locking and storage helpers in [the worker](./assets/index.ts-qnr4TIc5.js) and shared runtime. Test errors and acknowledgements across the page/worker boundary.
 5. **Phase 4F — Account and feature access.** Separate account transport and customer persistence from feature policy and memo settings. Add mocked empty, recent, stale and forced-refresh cases across popup, tab startup, settings and downloads.
 
