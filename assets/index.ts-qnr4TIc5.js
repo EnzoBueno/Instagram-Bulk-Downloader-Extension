@@ -2178,7 +2178,7 @@ bt({
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: "esuit-download",
-    title: "Download with ESUIT",
+    title: "Download with Instagram Media Downloader",
     contexts: ["page", "image", "video"],
     documentUrlPatterns: ["https://www.instagram.com/*"],
   });

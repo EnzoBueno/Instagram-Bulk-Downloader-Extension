@@ -187,6 +187,12 @@ This identifier-only pass uses `7eaea64` as its baseline. The page adapters in [
 
 The Reels detail step keeps successful siblings. On a restriction it retains rejected IDs followed by the unrequested tail and signals a pause. The combined adapter records discovered media keys in `seen` before the scheduler applies quantity limits or writes files. A repeated ID can therefore be suppressed even when a previous write failed. Include failed writes and count limits in recovery tests before changing this contract.
 
+### Reels query compatibility after Phase 4D
+
+The failed initial Reels listings reported `1675012 missing_required_variable_value`. A successful native pagination request for the same operation and document included `__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider`, absent from the failures. Instagram did not name the rejected variable. The initial and paginated requests also differed in other fields.
+
+For `PolarisProfileReelsTabContentQuery_connection` only, the final provider merge in `Ze` uses the Relay value, then the original template value, then `true` as observed in the native request. Explicit `false` survives. [Orchestration tests](./tests/download-orchestration.test.mjs) cover missing and partial modules and verify the fallback stays out of Posts. Confirm the initial Reels listing and a subsequent page in Chrome before closing the report.
+
 ## Phase 4D.3 — Saved, tagged, hashtag and Story routes
 
 The identifier-only reconstruction uses `5463784` as its baseline. In [injects/index.js](./injects/index.js), `createInstagramCollectionQueryAdapter` selects the page query and derives the collection token. An empty token disables persistent cursor updates and removal. A route can still continue in memory.
@@ -202,7 +208,7 @@ The identifier-only reconstruction uses `5463784` as its baseline. In [injects/i
 
 The shared `useInstagramGraphQLAdapter` (formerly `vt`) obtains the page router dispatcher and passes it with the Instagram host flag to `requestGraphQLWithRetries`. Its options parameter is unused. The tagged listing uses that wrapper. Tagged details, Saved, hashtag and reel media requests use Instagram page API modules directly. The Story player, current media and Highlights root hooks provide identifiers independently of the GraphQL wrapper.
 
-[Collection adapter tests](./tests/collection-adapters.test.mjs) exercise routing with mocked page APIs, React and normalized data. Two existing failures need separate fixes. Tagged detail rejection, including HTTP 429, is caught and returns an error-marked preview whose URI is the thumbnail. The scheduler receives no pause signal from that catch. Bulk Highlights shift the next ID out of a supplied continuation before awaiting the request. Retrying with the mutated array can omit that reel. These tests characterize current behavior. Update their expectations with the corresponding fixes.
+[Collection adapter tests](./tests/collection-adapters.test.mjs) exercise routing with mocked page APIs, React and normalized data. Tagged detail rejection, including HTTP 429, is caught and returns an error-marked preview whose URI is the thumbnail. The scheduler receives no pause signal from that catch. Bulk and selection share a reel loader. Highlight requests first inspect JSON preloads in the current document. A complete linked list in the viewer store can also supply IDs for sequential detail requests. On a cache miss, the loader fetches the same-origin Highlight viewer document and reads the matching reel from its embedded connection. Ordinary Stories retain the reels media endpoint. Bulk returns the remaining IDs only after successful loading, so a retry uses the same Highlight.
 
 ## File management and media processing reconstruction
 

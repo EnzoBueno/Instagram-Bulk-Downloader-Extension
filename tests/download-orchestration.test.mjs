@@ -888,13 +888,14 @@ test("configured inter-page delay updates progress and full-speed bypasses the t
 });
 
 // Only synthetic response data reaches these adapters. No Instagram runtime or network.
-function profileAdapter(request, details = async id => [media(id)]) {
+function profileAdapter(request, details = async id => [media(id)], { relayModule, template = {} } = {}) {
   const context = vm.createContext({
-    Error, console, h: "synthetic", st: () => false,
+    Error, console, h: "synthetic", st: () => Boolean(relayModule), at: () => relayModule,
     window: { location: { href: "https://example.test/" } },
     useInstagramGraphQLAdapter: () => ({ graphqlRequest: options => request(
       options.graphqlName.includes("Reels") ? "reels" : "posts",
-      options.afterArgs({ after: "stale-template", showProductTagBadge: false }),
+      context.Ze(options.afterArgs({ after: "stale-template", showProductTagBadge: false, ...template }),
+        options.graphqlName),
     ) }),
     normalizeInstagramMediaList: items => items, fetchInstagramMediaDetails: details,
     isUsableMediaRecord: item => Boolean(item?.id),
@@ -909,6 +910,7 @@ function profileAdapter(request, details = async id => [media(id)]) {
     __esuitLogRequestFailure() {},
   });
   vm.runInContext([
+    between(extensionSource, "function Ze(", "async function et("),
     between(extensionSource, "function profileFailure(", 'const savedApiModuleName = "PolarisInstapi"'),
     between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter("),
     "var fetchProfilePostsPage = createProfilePostsQueryAdapter().downloadProfilePostsQuery;",
@@ -932,6 +934,43 @@ function listing(source, ids, cursor = null) {
     edges: ids.map(id => ({ node: media(id) })),
   } } }];
 }
+
+test("Reels supplies the view-count variable on initial and subsequent listings without a Relay module", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, variables) => {
+    calls.push(variables);
+    return listing(source, [], calls.length === 1 ? "next" : null);
+  });
+  const first = await adapter.reels({});
+  await adapter.reels({ nextParams: first.nextParams });
+  await adapter.posts({});
+  const flag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+  assert.deepEqual(calls.map(vars => vars.after), [undefined, "next", undefined]);
+  for (const vars of calls.slice(0, 2)) {
+    assert.equal(vars[flag], true);
+    assert.equal(vars.__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider, true);
+    assert.equal(vars.__relay_internal__pv__PolarisShortDramaEnabledrelayprovider, true);
+  }
+  assert.equal(Object.hasOwn(calls[2], flag), false);
+});
+
+test("Reels fills incomplete Relay variables and respects explicit provider and template values", async () => {
+  const flag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+  for (const [providers, template, expected] of [
+    [{}, {}, true],
+    [{}, { [flag]: false }, false],
+    [{ [flag]: { get: () => false } }, { [flag]: true }, false],
+    [{ [flag]: { get: () => true } }, { [flag]: false }, true],
+  ]) {
+    let sent;
+    const adapter = profileAdapter((source, variables) => {
+      sent = variables;
+      return listing(source, []);
+    }, undefined, { relayModule: { params: { providedVariables: providers } }, template });
+    await adapter.reels({});
+    assert.equal(sent[flag], expected);
+  }
+});
 
 test("Posts drop stale template cursors, advance pages and replay a plain cursor", async () => {
   const calls = [];

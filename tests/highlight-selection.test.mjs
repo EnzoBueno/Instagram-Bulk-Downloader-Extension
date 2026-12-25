@@ -16,14 +16,23 @@ const video = { id: "2", media_type: 2, image_versions2: { candidates: [{ url: "
 const reel = { id: "highlight:123", title: "Synthetic", user: { username: "example" }, items: [image, video] };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function dialog(apiGet) {
+function viewerResponse(nodes) {
+  const payload = { data: { xdt_api__v1__feed__reels_media__connection: {
+    edges: nodes.map(node => ({ node: { ...node, reel_type: "highlight_reel" } })),
+  } } };
+  return { ok: true, text: async () => '<script type="application/json">' + JSON.stringify(payload) + '</script>' };
+}
+
+function dialog(fetchDocument, scripts = []) {
   const saves = [], state = [], settings = { filenameFormats: ["synthetic"], isSplitFolder: true };
   let index, cleanup, timer, updates = 0, pickerCalls = 0;
   const jsx = (type, props) => ({ type, ...props });
   const context = vm.createContext({
+    document: { querySelectorAll: () => scripts },
+    URLSearchParams, getHttpStatus: error => error?.status, fetch: fetchDocument,
     window: {
       location: { pathname: "/stories/highlights/123/", href: "https://example.test/stories/highlights/123/" },
-      ___xf: () => ({ apiGet }), itemMediaTypes: { IMAGE: 1, VIDEO: 2, CAROUSEL_V2: 8 },
+      itemMediaTypes: { IMAGE: 1, VIDEO: 2, CAROUSEL_V2: 8 },
     },
     e: { get: (obj, path, fallback) => path.split(".").reduce((x,k) => x?.[k], obj) ?? fallback },
     po: () => ({}), sanitizeFolderName: name => name,
@@ -62,9 +71,9 @@ function dialog(apiGet) {
 
 test("Highlight previews, selection and folder picker use only the selected media", async () => {
   const app = dialog(async (path, options) => {
-    assert.equal(path, "/api/v1/feed/reels_media/");
-    assert.equal(options.query.reel_ids[0], "highlight:123");
-    return { data: { reels: { "highlight:123": reel, other: { id: "other", items: [image] } } } };
+    assert.equal(path, "/stories/highlights/123/");
+    assert.equal(options.redirect, "manual");
+    return viewerResponse([{ ...reel, id: "other", items: [image] }, reel]);
   });
   await flush();
   const grid = () => app.render().children.children;
@@ -92,13 +101,50 @@ test("Highlight previews, selection and folder picker use only the selected medi
 });
 
 test("empty Highlight finishes with download disabled", async () => {
-  const app = dialog(async () => ({ data: { reels_media: [{ ...reel, items: [] }] } }));
+  const app = dialog(async () => viewerResponse([{ ...reel, items: [] }]));
   await flush();
   assert.equal(app.render().children.role, "status");
   assert.equal(app.render().footer.disabled, true);
 });
 
+test("selection reads the matching Highlight from nested Relay preload data and saves in viewer order", async () => {
+  let calls = 0;
+  const field = "xdt_api__v1__feed__reels_media__connection";
+  const native = { data: { [field]: { page_info: { has_next_page: false }, edges: [
+    { node: { ...reel, id: "highlight:999", reel_type: "highlight_reel", items: [] } },
+    { node: { ...reel, reel_type: "highlight_reel" } },
+  ] } } };
+  const scripts = [{ textContent: JSON.stringify({ expectedPreloaders: [{ queryName: "PolarisStoriesV3HighlightsPageQuery" }] }) },
+    { textContent: JSON.stringify({ require: [["RelayPrefetchedStreamCache", "next", [], [JSON.stringify(native)]]] }) }];
+  const app = dialog(async () => { calls++; throw Error("unexpected request"); }, scripts);
+  await flush();
+  assert.equal(app.render().footer.disabled, false);
+  await app.render().footer.onClick();
+  assert.deepEqual(app.saves.map(save => [save.photo.id, save.photo.highlight.name]), [["1", "Synthetic"], ["2", "Synthetic"]]);
+  assert.equal(calls, 0);
+});
+
+test("a replaced query releases the selection spinner without displaying stale items", async () => {
+  let resolve;
+  const app = dialog(() => new Promise(done => { resolve = done; }));
+  app.context.DownloadDialogContext.fetchQueryRef.current = null;
+  resolve({ data: { reels_media: [reel] } });
+  await flush();
+  assert.equal(app.render().footer.disabled, true);
+  assert.match(app.render().children.message, /Selection changed/);
+});
+
+test("selection reports when the viewer serves a different Highlight", async () => {
+  const app = dialog(async () => viewerResponse([{ ...reel, id: "highlight:999" }]));
+  await flush();
+  assert.equal(app.render().footer.disabled, true);
+  assert.equal(app.render().children.message, "No matching Highlight media in viewer document");
+});
+
 test("rejected, malformed and stalled Highlight queries leave the spinner", async () => {
+  const rejected = dialog(async () => ({ ok: false, status: 400 }));
+  await flush();
+  assert.equal(rejected.render().children.message, "Highlight request failed (HTTP 400)");
   for (const query of [async () => { throw Error("offline"); }, async () => ({ data: {} })]) {
     const app = dialog(query);
     await flush();

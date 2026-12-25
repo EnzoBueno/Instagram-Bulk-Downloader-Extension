@@ -9,10 +9,13 @@ function section(start, end) {
   return source.slice(from, to);
 }
 
-const load = Function("window", "e", "t", "r", "n", "useInstagramGraphQLAdapter", "fetchInstagramMediaDetails", "console", `
+const load = Function("window", "e", "t", "r", "n", "useInstagramGraphQLAdapter", "fetchInstagramMediaDetails", "console", "globalThis", "fetch", `
   const h = "test", DownloadDialogView = { DOWNLOAD_ALBUM: "album" };
   const DownloadDialogController = "dialog", sanitizeFolderName = value => value.replaceAll("/", "");
   const normalizeInstagramMediaList = items => items;
+  const getHttpStatus = error => error?.status;
+  const isAuthenticationRestriction = error => [401, 403].includes(error?.status);
+  const isInstagramRateLimitError = error => error?.status === 429;
   const selectThumbnailUrl = candidates => candidates[0].url;
   ${section("function BulkHighlightsButton(", "function Ro(")}
   ${section('const reelApiModuleName = "PolarisInstapi"', "function HighlightDownloadControls(")}
@@ -30,10 +33,10 @@ const helpers = {
   },
 };
 
-function harness(name, params, { apiGet, graphqlRequest, details } = {}) {
+function harness(name, params, { apiGet, graphqlRequest, details, store, document, fetchDocument } = {}) {
   const route = { rootView: { props: { id: "42", page_logging: { name } } }, params };
   const window = {
-    igroute: route, location: { pathname: "/stories/example/" },
+    igroute: route, location: { pathname: "/stories/example/" }, ___rs: store,
     ___xf: key => key === "CometRouterRouteContext" ? route : { apiGet },
     require: () => ({ apiGet }),
   };
@@ -44,7 +47,7 @@ function harness(name, params, { apiGet, graphqlRequest, details } = {}) {
   };
   const jsx = (_, props) => props;
   const adapter = load(window, helpers, react, { jsx, jsxs: jsx }, { message: { info() {} } },
-    () => ({ graphqlRequest }), details, { error() {} });
+    () => ({ graphqlRequest }), details, { error() {} }, { document }, fetchDocument);
   return {
     token: adapter.route.getCollectionIdAndFolderNameByRoute().collectionId,
     query: adapter.route.fetchQueryForDownloadWholeAlbum,
@@ -168,8 +171,8 @@ test("known defect: tagged detail rejection returns an error preview instead of 
 });
 
 test("Story selection uses the supplied reel ID and ignores unrelated reels", async () => {
-  const { loadReel } = harness("", {}, { apiGet: async (_, { query }) => {
-    assert.deepEqual(query.reel_ids, ["42"]);
+  const { loadReel } = harness("", {}, { apiGet: async path => {
+    assert.equal(path, "/api/v1/feed/reels_media/?reel_ids=42");
     return { reels_media: [{ id: "other", items: [] }, { id: "42", items: [item("3")] }] };
   } });
   const [media] = await loadReel("42");
@@ -177,17 +180,70 @@ test("Story selection uses the supplied reel ID and ignores unrelated reels", as
   assert.equal(media.authorName, "example");
 });
 
-test("bulk Highlights consume the pending ID before a failed request", async () => {
-  const { openHighlights } = harness("", {}, { apiGet: async (_, { query }) => {
-    const [id] = query.reel_ids;
-    if (id === "b") throw Error("offline");
-    return { data: { reels: { [id]: { title: id, user: item(id).user, items: [item(id)] } } } };
+test("bulk Highlights retry the same reel and keep its folder when the first request fails", async () => {
+  let fail = true;
+  const { openHighlights } = harness("", {}, { fetchDocument: async path => {
+    const id = path.split("/")[3];
+    if (id === "b" && fail) {
+      fail = false;
+      return { ok: false, status: 429 };
+    }
+    const node = { id, reel_type: "highlight_reel", title: id, user: item(id).user, items: [item(id)] };
+    return { ok: true, text: async () => '<script type="application/json">' +
+      JSON.stringify({ data: { xdt_api__v1__feed__reels_media__connection: { edges: [{ node }] } } }) + '</script>' };
   } });
   const dialog = openHighlights(["a", "b", "c"]);
   assert.equal(dialog.collectionId, "");
   const first = await dialog.fetchQuery({});
   assert.equal(first.items[0].authorName, "example");
-  assert.deepEqual(first.nextParams.highlights, [{ id: "b" }, { id: "c" }]);
-  await assert.rejects(dialog.fetchQuery({ nextParams: first.nextParams }), /offline/);
-  assert.deepEqual(first.nextParams.highlights, [{ id: "c" }]);
+  assert.deepEqual(first.nextParams.highlights, ["b", "c"]);
+  await assert.rejects(dialog.fetchQuery({ nextParams: first.nextParams }), { status: 429 });
+  assert.deepEqual(first.nextParams.highlights, ["b", "c"]);
+  const resumed = await dialog.fetchQuery({ nextParams: first.nextParams });
+  assert.equal(resumed.items[0].highlight.id, "b");
+  assert.deepEqual(resumed.nextParams.highlights, ["c"]);
+});
+
+test("a complete cached Highlight list resolves individual media in viewer order", async () => {
+  const store = { get: key => {
+    assert.equal(key, "XDTReelDict:highlight:42");
+    return {
+      getLinkedRecords: () => ["2", "1"].map(pk => ({ getValue: () => pk })),
+      getValue: field => field === "media_count" ? 2 : "Example",
+    };
+  } };
+  const app = harness("", {}, { store, details: async id => [item(id)] });
+  const page = await app.openHighlights(["highlight:42"]).fetchQuery({});
+  assert.deepEqual(page.items.map(media => [media.id, media.highlight.name]), [["2", "Example"], ["1", "Example"]]);
+  assert.equal(page.ifHaveMore, false);
+});
+
+test("restricted Highlight documents stop before parsing or requesting another reel", async () => {
+  for (const response of [{ ok: false, status: 401 }, { ok: false, status: 403 },
+    { ok: false, status: 429 }, { type: "opaqueredirect" }]) {
+    const paths = [];
+    const app = harness("", {}, { fetchDocument: async path => {
+      paths.push(path);
+      return response;
+    } });
+    const dialog = app.openHighlights(["123", "456"]);
+    await assert.rejects(dialog.fetchQuery({}), response.status
+      ? { status: response.status } : /Authentication required/);
+    assert.deepEqual(paths, ["/stories/highlights/123/"]);
+  }
+});
+
+test("bulk matches each preloaded Highlight independently, including an empty reel", async () => {
+  const edges = ["12", "34"].map(id => ({ node: {
+    pk: id, reel_type: "highlight_reel", title: "Folder " + id,
+    items: id === "12" ? [item("5")] : [],
+  } }));
+  const textContent = JSON.stringify({ data: { xdt_api__v1__feed__reels_media__connection: { edges } } });
+  const app = harness("", {}, { document: { querySelectorAll: () => [{ textContent }] } });
+  const dialog = app.openHighlights(["highlight:12", "34"]);
+  const first = await dialog.fetchQuery({});
+  assert.deepEqual(first.items.map(media => media.highlight), [{ id: "12", name: "Folder 12" }]);
+  const last = await dialog.fetchQuery({ nextParams: first.nextParams });
+  assert.deepEqual(last.items, []);
+  assert.equal(last.ifHaveMore, false);
 });

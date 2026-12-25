@@ -5,7 +5,7 @@
    },
    "author": {
       "email": "local@example.com",
-      "name": "Local User"
+      "name": "Independent Maintainer"
    },
    "background": {
       "service_worker": "service-worker-loader.js",
@@ -17,7 +17,7 @@
       "run_at": "document_end"
    } ],
    "default_locale": "en",
-   "description": "Instagram media downloader with ESUIT GraphQL configuration",
+   "description": "Download photos, videos, Reels, Stories, and Highlights from Instagram.",
    "externally_connectable": {
       "matches": [ "https://www.instagram.com/*" ]
    },
@@ -33,7 +33,7 @@
    "incognito": "not_allowed",
    "manifest_version": 3,
    "minimum_chrome_version": "103",
-   "name": "Local Instagram Photo Downloader",
+   "name": "Instagram Media Downloader",
    "options_page": "src/pages/options/index.html",
    "permissions": [ "scripting", "storage", "unlimitedStorage", "downloads", "downloads.ui", "declarativeNetRequest", "contextMenus" ],
    "version": "1.0.0",

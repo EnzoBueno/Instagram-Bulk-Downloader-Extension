@@ -31,7 +31,7 @@
         }
         const u = c(t),
           d = c(l),
-          f = "ESUIT | Photos Downloader for Instagram™",
+          f = "Instagram Media Downloader",
           h = "download-albums-for-instagram",
           g =
             "https://chromewebstore.google.com/detail/esuit-photos-downloader-f/adighedbfmnpjcjlloooichmbjdefane",
@@ -1490,7 +1490,7 @@
                           new Blob([encodedErrorReport], {
                             type: "application/json;charset=utf-8",
                           }),
-                          "ESUIT error message please send it to the developer.json",
+                          "Instagram Media Downloader diagnostic.json",
                         );
                         const button = document.querySelector(`#${buttonId}`);
                         button && (button.innerHTML = "Downloaded");
@@ -1505,7 +1505,7 @@
                           "https://www.facebook.com/esuitdev",
                           "_blank",
                         ),
-                      children: "Concat ESUIT devloper",
+                      children: "Contact extension maintainer",
                     }),
                   ],
                 }),
@@ -1728,6 +1728,10 @@
           new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
         function Ze(e, t) {
           const n = `${t}.graphql`;
+          const isProfileReels = t === "PolarisProfileReelsTabContentQuery_connection";
+          const viewCountFlag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+          // Relay replaces the template's provider keys even when its module is incomplete.
+          const templateViewCount = isProfileReels ? e[viewCountFlag] : undefined;
           let r = !1;
           if (st(n))
             try {
@@ -1747,11 +1751,12 @@
             } catch (t) {
               console.error(t);
             }
-          if ("PolarisProfileReelsTabContentQuery_connection" === t && !r) {
+          if (isProfileReels && !r) {
             e.__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider =
               !0;
             e.__relay_internal__pv__PolarisShortDramaEnabledrelayprovider = !0;
           }
+          if (isProfileReels) e[viewCountFlag] ??= templateViewCount ?? true;
           return e;
         }
         async function et(e, t) {
@@ -8012,7 +8017,7 @@
               }),
               r.jsxs(n.Row, {
                 justify: "space-between",
-                style: { width: "100%" },
+                style: { width: "100%", rowGap: 12 },
                 children: [
                   r.jsxs(n.Space, {
                     size: 4,
@@ -8290,6 +8295,7 @@
               title: "",
               footer: r.jsxs(n.Space, {
                 size: 12,
+                style: { marginLeft: "auto" },
                 children: [
                   step === BulkDownloadStep.OPTIONS &&
                     r.jsxs(r.Fragment, {
@@ -8471,7 +8477,11 @@
               setSelectedMediaIds([]);
               downloadedMediaIdsRef.current = [];
               function finish(items, error = "") {
-                if (!active || query !== fetchQueryRef.current) return;
+                if (!active) return;
+                if (query !== fetchQueryRef.current) {
+                  items = [];
+                  error = "Selection changed. Reopen the selection dialog.";
+                }
                 active = false;
                 clearTimeout(timer);
                 setMediaItems(items);
@@ -8489,7 +8499,7 @@
                 } catch (error) {
                   finish([], isAuthenticationRestriction(error) || isInstagramRateLimitError(error)
                     ? getUserFacingErrorMessage(errorText(error))
-                    : "Could not load media for selection.");
+                    : error?.message?.match(/^(No matching Highlight media in viewer document|Missing reel ID|Missing reel list|Missing current reel items|Missing Highlight media details|Highlight request failed(?: \(HTTP \d{3}\))?|Highlight request module unavailable|No usable reel media)$/)?.[0] ?? "Could not load media for selection.");
                 }
               })();
               return () => {
@@ -10141,39 +10151,11 @@
                 collectionId: "",
                 folderName: "",
                 fetchQuery: async (queryOptions) => {
-                  const { nextParams: nextParams } = queryOptions;
-                  let pendingHighlights = [];
-                  pendingHighlights = nextParams ? nextParams.highlights : props.highlightsId.map((highlightId) => ({ id: highlightId }));
-                  const currentHighlight = pendingHighlights.shift();
-                  if (!currentHighlight) throw new Error("empty highlightsArr");
-                  const response = await window
-                      .require("PolarisInstapi")
-                      .apiGet("/api/v1/feed/reels_media/", {
-                        query: { reel_ids: [currentHighlight?.id] },
-                      }),
-                    highlightTitle = e.get(response, `data.reels["${currentHighlight?.id}"].title`);
-                  window.currentHighlight = { ...currentHighlight, name: highlightTitle };
-                  const reels = Object.values(response.data.reels);
-                  let mediaItems = [];
-                  return (
-                    reels.map((reel) => {
-                      mediaItems.push(
-                        ...normalizeInstagramMediaList(
-                          reel.items.map((item) => ({
-                            ...item,
-                            authorName: e.get(reel, "user.username"),
-                            fullName: e.get(reel, "user.full_name"),
-                          })),
-                        ),
-                      );
-                    }),
-                    (mediaItems = mediaItems.flat()),
-                    {
-                      ifHaveMore: pendingHighlights.length > 0,
-                      items: mediaItems,
-                      nextParams: { highlights: pendingHighlights },
-                    }
-                  );
+                  const pending = queryOptions.nextParams?.highlights ?? props.highlightsId;
+                  if (!Array.isArray(pending)) throw new Error("Missing Highlight list");
+                  const [currentId, ...remaining] = pending;
+                  const items = pending.length ? await loadHighlightItems(currentId, true) : [];
+                  return { ifHaveMore: remaining.length > 0, items, nextParams: { highlights: remaining } };
                 },
               });
           }
@@ -19316,26 +19298,67 @@
           return { directDownload: downloadPost, downloadPhoto: downloadPhoto };
         }
         const reelApiModuleName = "PolarisInstapi";
-        async function loadHighlightItems(reelId) {
-          const pathId = window.location.pathname.match(/\/highlights\/(\d+)/)?.[1];
-          const id = pathId ? "highlight:" + pathId : reelId;
-          if (!id) throw new Error("Missing reel ID");
-          const response = await window.___xf(reelApiModuleName).apiGet("/api/v1/feed/reels_media/", {
-            query: { reel_ids: [id] },
+        function findPreloadedHighlight(key, scripts = globalThis.document?.querySelectorAll('script[type="application/json"]') ?? []) {
+          const field = "xdt_api__v1__feed__reels_media__connection";
+          function parsePayload(text) {
+            try {
+              return JSON.parse(text, (name, value, context) =>
+                (name === "id" || name === "pk") && typeof value === "number" &&
+                !Number.isSafeInteger(value) ? context?.source ?? null : value);
+            } catch {
+              return null;
+            }
+          }
+          for (const script of scripts) {
+            const text = script.textContent;
+            if (!text?.includes(field)) continue;
+            const pending = [parsePayload(text)];
+            while (pending.length) {
+              const entry = pending.pop();
+              if (typeof entry === "string" && entry.includes(field)) {
+                pending.push(parsePayload(entry));
+                continue;
+              }
+              if (!entry || typeof entry !== "object" || entry.errors?.length) continue;
+              const edges = entry.data?.[field]?.edges;
+              if (Array.isArray(edges)) {
+                const match = edges.find(edge => {
+                  const reel = edge?.node;
+                  return reel?.reel_type === "highlight_reel" && Array.isArray(reel.items) &&
+                    [reel.id, reel.pk].some(id => id != null && String(id).replace(/^highlight:/, "") === key);
+                });
+                if (match) return match.node;
+              }
+              for (const child of Object.values(entry)) pending.push(child);
+            }
+          }
+          return null;
+        }
+
+        async function readHighlightDocument(key) {
+          const response = await fetch("/stories/highlights/" + encodeURIComponent(key) + "/", {
+            credentials: "same-origin", mode: "same-origin", redirect: "manual",
+            headers: { Accept: "text/html" },
           });
-          const data = response?.data ?? response;
-          if (!data || data.status === "fail" || data.errors?.length)
-            throw new Error("Highlight request failed");
-          const reels = data.reels ?? data.reels_media;
-          if (!reels || typeof reels !== "object") throw new Error("Missing reel list");
-          const key = String(id).replace(/^highlight:/, "");
-          const entries = Object.entries(reels);
-          if (!entries.length) return [];
-          const match = entries.find(([name, reel]) =>
-            String(reel?.id ?? (Array.isArray(reels) ? "" : name)).replace(/^highlight:/, "") === key);
-          const reel = match?.[1] ?? (Array.isArray(reels) && entries.length === 1 &&
-            reels[0]?.id == null ? reels[0] : null);
-          if (!Array.isArray(reel?.items)) throw new Error("Missing current reel items");
+          if (response.type === "opaqueredirect")
+            throw new Error("Authentication required or Highlight viewer redirected");
+          if (!response.ok)
+            throw Object.assign(new Error(`Highlight request failed (HTTP ${response.status})`), {
+              status: response.status, headers: response.headers,
+            });
+          const html = await response.text();
+          // Read embedded JSON as text. Never mount the fetched HTML or execute its scripts.
+          function* jsonScripts() {
+            for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi))
+              if (/\stype\s*=\s*["']application\/json["']/i.test(match[1]))
+                yield { textContent: match[2] };
+          }
+          const reel = findPreloadedHighlight(key, jsonScripts());
+          if (!reel) throw new Error("No matching Highlight media in viewer document");
+          return normalizeReelItems(reel, key);
+        }
+
+        function normalizeReelItems(reel, key) {
           const highlight = { id: key, name: reel.title || key };
           const items = normalizeInstagramMediaList(reel.items.map(media => ({
             ...media,
@@ -19345,6 +19368,70 @@
           })));
           if (reel.items.length && !items.length) throw new Error("No usable reel media");
           return items.map(media => ({ ...media, highlight }));
+        }
+
+        async function loadHighlightItems(reelId, bulk = false) {
+          const pathId = window.location.pathname.match(/\/highlights\/(\d+)/)?.[1];
+          const requested = bulk ? reelId : pathId ?? reelId;
+          const key = String(requested ?? "").replace(/^XDTReelDict:/, "").replace(/^highlight:/, "");
+          const id = key && (bulk || pathId || String(requested).includes("highlight:") ? "highlight:" + key : key);
+          if (!id) throw new Error("Missing reel ID");
+          if (id.startsWith("highlight:")) {
+            const reel = findPreloadedHighlight(key);
+            if (reel) return normalizeReelItems(reel, key);
+          }
+          let cached;
+          try {
+            const record = window.___rs?.get("XDTReelDict:" + id) ??
+              window.___rs?.get("XDTReelDict:" + key);
+            const linked = record?.getLinkedRecords("items");
+            if (Array.isArray(linked) && linked.length && linked.length === Number(record.getValue("media_count"))) {
+              const ids = linked.map(item => item?.getValue("pk") ?? item?.getDataID()?.replace(/^XDTMediaDict:/, ""));
+              if (ids.every(value => typeof value === "string" && /^\d+(?:_\d+)?$/.test(value)))
+                cached = { ids, title: record.getValue("title") || key };
+            }
+          } catch {
+            // The viewer can expose a partial Relay store while navigating.
+          }
+          if (cached) {
+              const highlight = { id: key, name: cached.title };
+              const items = [];
+              for (const mediaId of cached.ids) {
+                const details = await fetchInstagramMediaDetails(mediaId);
+                if (!details.length) throw new Error("Missing Highlight media details");
+                items.push(...details.map(media => ({ ...media, highlight })));
+              }
+              return items;
+          }
+          if (id.startsWith("highlight:")) return readHighlightDocument(key);
+          let response;
+          try {
+            const api = window.___xf(reelApiModuleName);
+            if (typeof api?.apiGet !== "function") throw new Error("Highlight request module unavailable");
+            const query = new URLSearchParams({ reel_ids: id });
+            response = await api.apiGet("/api/v1/feed/reels_media/?" + query);
+          } catch (error) {
+            if (isAuthenticationRestriction(error) || isInstagramRateLimitError(error)) throw error;
+            if (error?.message === "Highlight request module unavailable") throw error;
+            const status = getHttpStatus(error);
+            throw new Error(status ? `Highlight request failed (HTTP ${status})` : "Highlight request failed", { cause: error });
+          }
+          const data = response?.data ?? response;
+          if (!data || data.status === "fail" || data.errors?.length) {
+            if (data && (isAuthenticationRestriction(data) || isInstagramRateLimitError(data))) throw data;
+            throw new Error("Highlight request failed");
+          }
+          const reels = Object.keys(data.reels ?? {}).length ? data.reels : data.reels_media ?? data.reels;
+          if (!reels || typeof reels !== "object") throw new Error("Missing reel list");
+          const entries = Object.entries(reels);
+          if (!entries.length) return [];
+          const match = entries.find(([name, reel]) =>
+            (!Array.isArray(reels) && name.replace(/^highlight:/, "") === key) ||
+            String(reel?.id ?? "").replace(/^highlight:/, "") === key);
+          const reel = match?.[1] ?? (Array.isArray(reels) && entries.length === 1 &&
+            reels[0]?.id == null ? reels[0] : null);
+          if (!Array.isArray(reel?.items)) throw new Error("Missing current reel items");
+          return normalizeReelItems(reel, key);
         }
         function HighlightDownloadControls(props) {
           const dialogRef = t.useRef(null),
@@ -19416,7 +19503,7 @@
                 destroyTooltipOnHide: !0,
                 title: r.jsx("span", {
                   style: { fontSize: 12 },
-                  children: "ESUIT | Downloader",
+                  children: "Media Downloader",
                 }),
                 content: r.jsx(n.Spin, {
                   spinning: isDownloading,
@@ -19535,7 +19622,7 @@
                 destroyTooltipOnHide: !0,
                 title: r.jsx("span", {
                   style: { fontSize: 12 },
-                  children: "ESUIT | Downloader",
+                  children: "Media Downloader",
                 }),
                 content: r.jsx(n.Spin, {
                   spinning: s,
