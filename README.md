@@ -12,7 +12,7 @@ The objective is to maintain the existing functionality while improving reliabil
 - Saved posts and collection downloads.
 - Custom filename formatting.
 - Download history and duplicate detection.
-- JSON and CSV download history export.
+- JSON and CSV download history export and import.
 - Error handling and download recovery.
 - Consistent one-click download controls.
 
