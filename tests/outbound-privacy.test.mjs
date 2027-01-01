@@ -23,7 +23,10 @@ function between(source, start, end) {
 }
 
 test("remote error reporting is removed while local diagnostics remain", () => {
-  assert.doesNotMatch(backgroundSource, /esuit-dev-sentry|new et\(/i);
+  assert.doesNotMatch(
+    backgroundSource,
+    /esuit-dev-sentry|new AccountMessagingClient\(/i,
+  );
   assert.doesNotMatch(injectedSource, /send\(["']sentry["']\)|reportErrorToSentry/i);
   assert.match(injectedSource, /function reportGraphQLDiagnosticLocally/);
   assert.match(injectedSource, /function showApiRequestErrorModal/);

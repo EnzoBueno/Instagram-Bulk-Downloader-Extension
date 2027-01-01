@@ -346,6 +346,10 @@ Keep the current production extension as the behavior baseline. Reconstruct in s
 | `src/shared/config.js`, `src/shared/messages.js`, `src/shared/storage-keys.js` | Product configuration and contracts shared across extension contexts. |
 | `vendor/` or pinned package dependencies | Explicit third-party code and FFmpeg binaries, separated from first-party modules. |
 
+### Phase 4E background reconstruction
+
+The worker now has descriptive bindings for account, feature and download messaging clients, plus named storage-bucket, Web Lock and bucket-read helpers. These are identifier-only reconstruction changes: the runtime bundle and message contracts are unchanged. Synthetic tests cover success/error acknowledgements and lock-backed history/cursor storage. Chrome verification is still needed for tab removal, callback interruption and worker restart behavior.
+
 Introduce source compilation one entry point at a time. Keep untouched runtime assets on the existing copy path and pin newly introduced dependencies. Before replacing a production bundle, compare the rebuilt extension against the baseline in a disposable Chrome profile.
 
 ## Copy-only distribution build

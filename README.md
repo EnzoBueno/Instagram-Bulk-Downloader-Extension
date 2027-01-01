@@ -1,8 +1,6 @@
-# Instagram Downloader
+# Instagram Bulk Downloader Extension
 
-A personal maintenance and refactoring project based on a discontinued extension.
-
-The objective is to maintain the existing functionality while improving reliability, usability, and code maintainability through incremental development.
+Chrome extension (Manifest V3) that enables bulk downloading of posts, Reels, Stories, Highlights and saved collections from Instagram, with custom filenames, download history, duplicate detection and error recovery.
 
 ## Current functionality
 
@@ -15,6 +13,15 @@ The objective is to maintain the existing functionality while improving reliabil
 - Local JSON and CSV history export and merge import.
 - Retry, pause and collection resume support with [known recovery limits](./TODO.md#download-integrity).
 - Consistent one-click download controls.
+
+## Technical highlights
+
+- Manifest V3 service worker with content script injection into Instagram’s page context
+- Client-side media processing (including FFmpeg for audio/video merging)
+- Download orchestration with concurrency limits, retries, pause/resume on rate limits and history tracking
+- Custom filename templating with sanitization and metadata placeholders
+- JSON/CSV export-import of download history
+- Incremental refactoring focused on reliability and maintainability
 
 ## Account-free use, external services, and diagnostics
 
@@ -41,7 +48,7 @@ For updates, keep the same unpacked directory and Chrome profile to preserve acc
 
 The unpacked extension remains the runtime baseline. First-party bundles have been formatted and key identifiers reconstructed for filenames, preferences, download scheduling, retries, resume and file processing. Recent changes improved profile enumeration, history recovery and Highlight selection. Bulk audio-only processing remains available in the code after removal of the standalone music button.
 
-Media discovery and pagination now have descriptive names and synthetic regression coverage across profiles, Saved collections, tagged posts, hashtags, Stories and Highlights. The next reconstruction targets are background messaging, storage and locking. Source extraction and a build that compiles those modules are still ahead. See the [architecture map](./ARCHITECTURE.md) and [prioritized backlog](./TODO.md).
+Media discovery and pagination now have descriptive names and synthetic regression coverage across profiles, Saved collections, tagged posts, hashtags, Stories and Highlights. Background messaging and storage helpers in the worker also have descriptive bindings and synthetic acknowledgement coverage. Source extraction and a build that compiles those modules are still ahead. See the [architecture map](./ARCHITECTURE.md) and [prioritized backlog](./TODO.md).
 
 ## Development checks
 

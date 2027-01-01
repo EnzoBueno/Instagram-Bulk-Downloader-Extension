@@ -40,8 +40,16 @@ function harness(initial) {
       this.ids = values.downloadedFilesId;
     },
   };
-  local.merge = Function("chrome", "navigator", "z", "return " + mergeSource)(
-    { storage: { local } }, { locks }, key => "storage.local." + key);
+  local.merge = Function(
+    "chrome",
+    "navigator",
+    "createStorageLockName",
+    "return " + mergeSource,
+  )(
+    { storage: { local } },
+    { locks },
+    (key) => "storage.local." + key,
+  );
   return local;
 }
 

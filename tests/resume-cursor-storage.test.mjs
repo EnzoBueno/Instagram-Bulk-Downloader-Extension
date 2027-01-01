@@ -131,7 +131,7 @@ function createStorageHarness() {
     Nt: () => true,
     registerDownloadFileByUriHandler() {},
     w() {},
-    Ot: function MockMessagingClient() {
+    DownloadMessagingClient: function MockMessagingClient() {
       this.handlers = new Map();
       this.on = (action, handler) => this.handlers.set(action, handler);
       registeredClient = this;
@@ -141,11 +141,19 @@ function createStorageHarness() {
     [
       between(
         backgroundSource,
-        "function ae(a, e) {",
-        "function z(a) {",
+        "function createStorageBucketAccess(a, e) {",
+        "function createStorageLockName(a) {",
       ),
-      between(backgroundSource, "function z(a) {", "function Ce(a) {"),
-      between(backgroundSource, "function Ce(a) {", "function Le() {"),
+      between(
+        backgroundSource,
+        "function createStorageLockName(a) {",
+        "function readStorageBucket(a) {",
+      ),
+      between(
+        backgroundSource,
+        "function readStorageBucket(a) {",
+        "function Le() {",
+      ),
       between(
         backgroundSource,
         "function Pt() {",

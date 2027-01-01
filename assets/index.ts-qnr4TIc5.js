@@ -21,7 +21,7 @@ import {
   P as De,
 } from "./index-C1oC9I1t.js";
 import { e as xe, p as q, h as N } from "./const-DewCs8rR.js";
-class et {
+class AccountMessagingClient {
   listeners = {};
   tabs = [];
   slug;
@@ -80,7 +80,7 @@ class et {
     });
   }
   async sendWithCallback(e, t, ...r) {
-    const s = Ae();
+    const s = createAccountCallbackId();
     (this.callbackMap.set(s, t),
       this.isDebugger &&
         console.log("sending message", {
@@ -109,7 +109,7 @@ class et {
         action: t,
         payload: r,
       });
-    const s = Ae();
+    const s = createAccountCallbackId();
     return new Promise((n, u) => {
       (this.callbackMap.set(s, function (i) {
         n(i);
@@ -260,7 +260,7 @@ class et {
     }
   }
 }
-function Ae() {
+function createAccountCallbackId() {
   return (
     new Date().getTime().toString() +
     Math.random().toString(36).substring(2, 15)
@@ -425,27 +425,27 @@ function ct(a) {
     }
   }
 }
-function ae(a, e) {
+function createStorageBucketAccess(a, e) {
   async function t(u) {
     let i;
     return (
-      await navigator.locks.request(z(u), { mode: "shared" }, async () => {
-        i = (await Ce(u))[u];
+      await navigator.locks.request(createStorageLockName(u), { mode: "shared" }, async () => {
+        i = (await readStorageBucket(u))[u];
       }),
       i === void 0 && (i = se(i, a[u])),
       i
     );
   }
   async function r(u, i) {
-    await navigator.locks.request(z(u), { mode: "exclusive" }, async () => {
-      let d = (await Ce(u))[u];
+    await navigator.locks.request(createStorageLockName(u), { mode: "exclusive" }, async () => {
+      let d = (await readStorageBucket(u))[u];
       d === void 0 && (d = se(d, a[u]));
       const m = await i(d);
       await chrome.storage.local.set({ [u]: m });
     });
   }
   async function s(u, i, d) {
-    await navigator.locks.request(z(u), { mode: "exclusive" }, async () => {
+    await navigator.locks.request(createStorageLockName(u), { mode: "exclusive" }, async () => {
       let m = i || {};
       (i || (m = se(m, a[u])),
         d?.silent,
@@ -454,7 +454,7 @@ function ae(a, e) {
   }
   async function n(u) {
     return (
-      await navigator.locks.request(z(u), { mode: "exclusive" }, async () => {
+      await navigator.locks.request(createStorageLockName(u), { mode: "exclusive" }, async () => {
         await chrome.storage.local.remove([u]);
       }),
       Promise.resolve()
@@ -462,10 +462,10 @@ function ae(a, e) {
   }
   return { updateBucket: r, setBucket: s, getBucket: t, deleteBucket: n };
 }
-function z(a) {
+function createStorageLockName(a) {
   return `storage.local.${a}`;
 }
-function Ce(a) {
+function readStorageBucket(a) {
   return new Promise((e) => {
     chrome.storage.local.get(a, (t) => {
       e(t);
@@ -485,7 +485,7 @@ async function lt(a) {
   for (let t of e) t.id && (await chrome.tabs.reload(t.id));
 }
 let Z = [];
-const { updateBucket: Me, getBucket: X, deleteBucket: Ee } = ae(ne);
+const { updateBucket: Me, getBucket: X, deleteBucket: Ee } = createStorageBucketAccess(ne);
 function dt(a) {
   (M("logout", async () => {
     (await Ee("customerDataV2"), await Ee("features"));
@@ -632,7 +632,7 @@ function $e(a, e, t) {
     return !(!s || s.plan !== t);
   });
 }
-class ge {
+class FeatureMessagingClient {
   listeners = {};
   tabs = [];
   slug;
@@ -691,7 +691,7 @@ class ge {
     });
   }
   async sendWithCallback(e, t, ...r) {
-    const s = Ie();
+    const s = createFeatureCallbackId();
     (this.callbackMap.set(s, t),
       this.isDebugger &&
         console.log("sending message", {
@@ -720,7 +720,7 @@ class ge {
         action: t,
         payload: r,
       });
-    const s = Ie();
+    const s = createFeatureCallbackId();
     return new Promise((n, u) => {
       (this.callbackMap.set(s, function (i) {
         n(i);
@@ -871,7 +871,7 @@ class ge {
     }
   }
 }
-function Ie() {
+function createFeatureCallbackId() {
   return (
     new Date().getTime().toString() +
     Math.random().toString(36).substring(2, 15)
@@ -919,11 +919,11 @@ function mt() {
 function Ft() {
   je = !0;
 }
-const { updateBucket: le, getBucket: ke } = ae(ne);
+const { updateBucket: le, getBucket: ke } = createStorageBucketAccess(ne);
 function pt(a) {
   if (mt()) return;
   Ft();
-  const e = new ge(a, !0);
+  const e = new FeatureMessagingClient(a, !0);
   return (
     M("getAllPersistLocalStorage", () => ke("persistLocalStorage")),
     M("setPersistLocalStorage", async (t, r) => {
@@ -959,7 +959,7 @@ function pt(a) {
     )
   );
 }
-const { setBucket: de, getBucket: ee } = ae(ne);
+const { setBucket: de, getBucket: ee } = createStorageBucketAccess(ne);
 function bt(a) {
   const {
       projectId: e,
@@ -968,7 +968,7 @@ function bt(a) {
       features: s,
       defaultMemoConfig: n,
     } = a,
-    u = new ge(e, !0);
+    u = new FeatureMessagingClient(e, !0);
   return (
     pt(a.projectId),
     registerUIMemoSettingsHandlers({ cacheId: r, defaultMemoConfig: n }),
@@ -1120,7 +1120,7 @@ function yt(a, e) {
   })();
 }
 function Dt(a) {
-  const e = new ge(a, !0);
+  const e = new FeatureMessagingClient(a, !0);
   (e.on("reFetchCustomerData", (t) => w("reFetchCustomerData", t)),
     e.on("visitDashboard", () => w("visitDashboard")),
     e.on("getCustomerData", () => w("getCustomerData")),
@@ -1759,7 +1759,7 @@ const featureDefinitions = [
     isMergingVideo: !1,
     concurrentDownloads: 1,
   };
-class Ot {
+class DownloadMessagingClient {
   listeners = {};
   tabs = [];
   slug;
@@ -1818,7 +1818,7 @@ class Ot {
     });
   }
   async sendWithCallback(e, t, ...r) {
-    const s = Se();
+    const s = createDownloadCallbackId();
     (this.callbackMap.set(s, t),
       this.isDebugger &&
         console.log("sending message", {
@@ -1847,7 +1847,7 @@ class Ot {
         action: t,
         payload: r,
       });
-    const s = Se();
+    const s = createDownloadCallbackId();
     return new Promise((n, u) => {
       (this.callbackMap.set(s, function (i) {
         n(i);
@@ -1998,7 +1998,7 @@ class Ot {
     }
   }
 }
-function Se() {
+function createDownloadCallbackId() {
   return (
     new Date().getTime().toString() +
     Math.random().toString(36).substring(2, 15)
@@ -2044,7 +2044,7 @@ const downloadedFilesIdBucketSchema = {
   {
     updateBucket: updateStorageBucket,
     getBucket: getStorageBucket,
-  } = ae(downloadStorageBucketSchemas);
+  } = createStorageBucketAccess(downloadStorageBucketSchemas);
 async function mergeDownloadHistory(ids, importing = false) {
   if (!Array.isArray(ids)) throw new TypeError("Invalid history");
   const valid = ids.filter((id) =>
@@ -2055,7 +2055,7 @@ async function mergeDownloadHistory(ids, importing = false) {
     throw new TypeError("Invalid downloaded media ID");
 
   const key = "downloadedFilesId";
-  return navigator.locks.request(z(key), { mode: "exclusive" }, async () => {
+  return navigator.locks.request(createStorageLockName(key), { mode: "exclusive" }, async () => {
     const { downloadedFilesId: stored = [] } = await chrome.storage.local.get(key);
     if (!Array.isArray(stored)) throw new TypeError("Invalid stored history");
     const merged = [];
@@ -2081,7 +2081,7 @@ async function mergeDownloadHistory(ids, importing = false) {
   });
 }
 function registerDownloadStorageHandlers() {
-  const messagingClient = new Ot(q, Nt());
+  const messagingClient = new DownloadMessagingClient(q, Nt());
   (registerDownloadFileByUriHandler(messagingClient),
     messagingClient.on("visitPricing", async () => {
       w("visitPricingPage");
