@@ -745,6 +745,61 @@ test("authentication during media download pauses without retry and resumes pend
   );
 });
 
+test("tagged detail restrictions with queued siblings schedule no rejected file or history entry", async () => {
+  for (const status of [401, 403, 429]) {
+    const rejected = media("tagged-rejected");
+    const sibling = media("tagged-sibling");
+    let queryCount = 0;
+    const harness = createPipelineHarness({
+      concurrentDownloads: 1,
+      fetchQuery: async () => {
+        queryCount += 1;
+        if (queryCount === 1) {
+          return {
+            items: [],
+            pauseError: Object.assign(Error("tagged detail restriction"), { status }),
+            nextParams: {
+              endCursor: "tagged-page",
+              needFetchPost: [rejected, sibling],
+            },
+            ifHaveMore: true,
+          };
+        }
+        return {
+          items: [sibling],
+          ifHaveMore: false,
+          nextParams: null,
+        };
+      },
+      downloadMedia: async (item, state) => {
+        item.status = "done";
+        state.lifecycle.setPhotoStatus(item.id, "done");
+        state.lifecycle.increaseProcessedCount();
+        state.history.appendDownloadedFile(item.id);
+      },
+    });
+
+    await harness.pipeline.startFetchAndDownload(null);
+    const pausedState = harness.pipeline.getPauseState();
+
+    assert.equal(pausedState.kind, "enumeration");
+    assert.equal(pausedState.error.status, status);
+    assert.equal(harness.photos.length, 0);
+    assert.equal(harness.events.some((event) => event[0] === "history"), false);
+
+    await harness.pipeline.resumePaused();
+
+    assert.equal(harness.photos.length, 1);
+    assert.equal(harness.photos[0].id, "tagged-sibling");
+    assert.equal(
+      harness.events.some(
+        (event) => event[0] === "history" && event[1] === "tagged-rejected",
+      ),
+      false,
+    );
+  }
+});
+
 test("bulk item processing honors history and media filters before generating files", async () => {
   const harness = createBulkMediaHarness();
 

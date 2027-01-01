@@ -10726,14 +10726,42 @@
                         skipWaiting: !0,
                       }
                     );
-                  let mediaItems = [preview];
+                  let mediaItems = [],
+                    skippedDetails;
                   try {
                     mediaItems = await fetchInstagramMediaDetails(preview.id);
                   } catch (error) {
-                    (console.error(error, preview), (preview.status = "error"));
+                    if (
+                      isInstagramRateLimitError(error) ||
+                      isAuthenticationRestriction(error)
+                    ) {
+                      pendingPosts.unshift(preview);
+                      return {
+                        items: [],
+                        pauseError: error,
+                        nextParams: {
+                          endCursor: nextParams.endCursor,
+                          needFetchPost: pendingPosts,
+                          ifHaveMore: nextParams.ifHaveMore,
+                        },
+                        ifHaveMore: true,
+                      };
+                    }
+                    console.error(error, preview);
+                    preview.status = "error";
+                    mediaItems = [];
+                    skippedDetails = [{
+                      postId: preview.id,
+                      postUrl: "Tagged ID " + preview.id,
+                      attempts: 1,
+                      operation: "media_metadata_retrieval",
+                      errorCategory: __esuitErrorCategory(error),
+                      errorMessage: __esuitSafeErrorMessage(error),
+                    }];
                   }
                   const detailPage = {
                     items: mediaItems,
+                    skippedDetails,
                     nextParams: {
                       endCursor: nextParams.endCursor,
                       needFetchPost: pendingPosts,

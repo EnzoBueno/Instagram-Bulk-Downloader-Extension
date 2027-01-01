@@ -4,7 +4,7 @@ Use [recovery evidence](./ARCHITECTURE.md#recovery-evidence) for the status of e
 
 ## Download integrity
 
-**First follow-up after Phase 4D.3.** Tagged detail failures can expose a thumbnail as a download candidate and swallow authentication or rate-limit errors. Propagate restrictions to the scheduler, retain the affected preview for explicit resume and verify that no file or history entry is produced for it. Test 401, 403 and 429 with queued siblings. Keep ordinary detail failures distinguishable from intentional skips.
+**First follow-up after Phase 4D.3 (fixed).** Tagged detail restrictions now propagate 401, 403 and 429 failures to the scheduler, retain the affected preview and queued siblings for explicit resume, and produce no file or history entry for the rejected preview. Ordinary detail failures produce no thumbnail candidate and are recorded as metadata failures separately from intentional skips.
 
 **Other adapter risks.** Verify Highlight selection and multi-reel bulk downloads in Chrome, including folder names and a resumed request. Exercise empty Saved lists and a filtered-out first named collection. Verify tagged history skips on terminal cursors and hashtag replay without a rank token. See the [route contracts](./ARCHITECTURE.md#phase-4d3--saved-tagged-hashtag-and-story-routes).
 

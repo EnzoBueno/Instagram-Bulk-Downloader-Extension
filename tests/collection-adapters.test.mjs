@@ -9,7 +9,7 @@ function section(start, end) {
   return source.slice(from, to);
 }
 
-const load = Function("window", "e", "t", "r", "n", "useInstagramGraphQLAdapter", "fetchInstagramMediaDetails", "console", "globalThis", "fetch", `
+const load = Function("window", "e", "t", "r", "n", "useInstagramGraphQLAdapter", "fetchInstagramMediaDetails", "console", "globalThis", "fetch", "__esuitErrorCategory", "__esuitSafeErrorMessage", `
   const h = "test", DownloadDialogView = { DOWNLOAD_ALBUM: "album" };
   const DownloadDialogController = "dialog", sanitizeFolderName = value => value.replaceAll("/", "");
   const normalizeInstagramMediaList = items => items;
@@ -47,7 +47,8 @@ function harness(name, params, { apiGet, graphqlRequest, details, store, documen
   };
   const jsx = (_, props) => props;
   const adapter = load(window, helpers, react, { jsx, jsxs: jsx }, { message: { info() {} } },
-    () => ({ graphqlRequest }), details, { error() {} }, { document }, fetchDocument);
+    () => ({ graphqlRequest }), details, { error() {} }, { document }, fetchDocument,
+    () => "synthetic", error => error?.message ?? String(error));
   return {
     token: adapter.route.getCollectionIdAndFolderNameByRoute().collectionId,
     query: adapter.route.fetchQueryForDownloadWholeAlbum,
@@ -161,13 +162,39 @@ test("tagged previews are drained one at a time and history skips avoid detail c
   assert.deepEqual(calls, ["2"]);
 });
 
-test("known defect: tagged detail rejection returns an error preview instead of propagating the restriction", async () => {
-  const { query } = tagged(async () => { throw Object.assign(Error("restricted"), { status: 429 }); });
+test("tagged 401, 403 and 429 detail restrictions retain the preview and queued sibling", async () => {
+  for (const status of [401, 403, 429]) {
+    const calls = [];
+    const { query } = tagged(async id => {
+      calls.push(id);
+      throw Object.assign(Error("restricted"), { status });
+    });
+    const page = await query({ resumeCursor: "start" });
+    const result = await query({ nextParams: page.nextParams });
+
+    assert.deepEqual(calls, ["1"]);
+    assert.equal(result.pauseError.status, status);
+    assert.deepEqual(result.items, []);
+    assert.deepEqual(
+      result.nextParams.needFetchPost.map(preview => preview.id),
+      ["1", "2"],
+    );
+  }
+});
+
+test("ordinary tagged detail failures return no thumbnail candidate", async () => {
+  const { query } = tagged(async () => {
+    throw new Error("ordinary detail failure");
+  });
   const page = await query({ resumeCursor: "start" });
   const result = await query({ nextParams: page.nextParams });
-  assert.equal(result.items[0].status, "error");
-  assert.equal(result.items[0].uri, "1.jpg");
+
+  assert.deepEqual(result.items, []);
   assert.equal(result.pauseError, undefined);
+  assert.equal(
+    result.skippedDetails[0].operation,
+    "media_metadata_retrieval",
+  );
 });
 
 test("Story selection uses the supplied reel ID and ignores unrelated reels", async () => {
