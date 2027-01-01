@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,7 @@ function createPipelineHarness({
     __esuitSafeErrorMessage: (error) => error.message,
     __esuitErrorCategory: () => "synthetic",
     isHttp429Error: (error) => error?.status === 429,
+    isInstagramRateLimitError: (error) => error?.status === 429,
     isAuthenticationRestriction: (error) =>
       error?.status === 401 || error?.status === 403,
     isGraphQLSchemaError: (error) => error?.graphqlSchema === true,
@@ -115,8 +116,6 @@ function createPipelineHarness({
       retryAfterMs: null,
       resumeAt: null,
     }),
-    readProfileReelsResume: () => null,
-    readProfileBothResume: () => null,
     isUsableMediaRecord: (item) =>
       !!item &&
       typeof item === "object" &&
@@ -154,7 +153,9 @@ function createPipelineHarness({
   });
 
   vm.runInContext(
-    `${between(
+    `${between(extensionSource, "function isValidProfileReelsState(", "function createProfileReelsQueryAdapter(")}
+     ${between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter(")}
+     ${between(
       extensionSource,
       "function createCollectionDownloadPipeline() {",
       "function Lr() {",
@@ -455,7 +456,7 @@ test("manual cancellation stops scheduling remaining items and later pages", asy
   );
 });
 
-test("manual cancellation on the final page currently reports completion with queued media", async () => {
+test("manual cancellation with queued media retains the last checkpoint", async () => {
   const harness = createPipelineHarness({
     concurrentDownloads: 1,
     fetchQuery: async () => ({
@@ -478,12 +479,12 @@ test("manual cancellation on the final page currently reports completion with qu
     ["done", "waiting"],
   );
   assert.equal(
-    harness.events.filter((event) => event[0] === "scan-complete").at(-1)[1],
-    true,
+    harness.events.some(([name, value]) => name === "scan-complete" && value),
+    false,
   );
   assert.equal(
     harness.events.filter((event) => event[0] === "resume-removed").length,
-    1,
+    0,
   );
 });
 
@@ -744,6 +745,61 @@ test("authentication during media download pauses without retry and resumes pend
   );
 });
 
+test("tagged detail restrictions with queued siblings schedule no rejected file or history entry", async () => {
+  for (const status of [401, 403, 429]) {
+    const rejected = media("tagged-rejected");
+    const sibling = media("tagged-sibling");
+    let queryCount = 0;
+    const harness = createPipelineHarness({
+      concurrentDownloads: 1,
+      fetchQuery: async () => {
+        queryCount += 1;
+        if (queryCount === 1) {
+          return {
+            items: [],
+            pauseError: Object.assign(Error("tagged detail restriction"), { status }),
+            nextParams: {
+              endCursor: "tagged-page",
+              needFetchPost: [rejected, sibling],
+            },
+            ifHaveMore: true,
+          };
+        }
+        return {
+          items: [sibling],
+          ifHaveMore: false,
+          nextParams: null,
+        };
+      },
+      downloadMedia: async (item, state) => {
+        item.status = "done";
+        state.lifecycle.setPhotoStatus(item.id, "done");
+        state.lifecycle.increaseProcessedCount();
+        state.history.appendDownloadedFile(item.id);
+      },
+    });
+
+    await harness.pipeline.startFetchAndDownload(null);
+    const pausedState = harness.pipeline.getPauseState();
+
+    assert.equal(pausedState.kind, "enumeration");
+    assert.equal(pausedState.error.status, status);
+    assert.equal(harness.photos.length, 0);
+    assert.equal(harness.events.some((event) => event[0] === "history"), false);
+
+    await harness.pipeline.resumePaused();
+
+    assert.equal(harness.photos.length, 1);
+    assert.equal(harness.photos[0].id, "tagged-sibling");
+    assert.equal(
+      harness.events.some(
+        (event) => event[0] === "history" && event[1] === "tagged-rejected",
+      ),
+      false,
+    );
+  }
+});
+
 test("bulk item processing honors history and media filters before generating files", async () => {
   const harness = createBulkMediaHarness();
 
@@ -790,7 +846,7 @@ test("individual downloads use saved settings and process media sequentially", a
   const context = vm.createContext({
     t: { useContext: () => ({ messageApi }) },
     L: {},
-    yo: async () => [media("one"), media("two")],
+    fetchInstagramMediaDetails: async () => [media("one"), media("two")],
     pe: () => ({
       send: async (action) => {
         events.push(["message", action]);
@@ -807,7 +863,7 @@ test("individual downloads use saved settings and process media sequentially", a
     `${between(
       extensionSource,
       "function createIndividualDownloadActions(downloadActions) {",
-      'const Pp = "PolarisInstapi";',
+      'const reelApiModuleName = "PolarisInstapi";',
     )}
      this.createIndividualActions = createIndividualDownloadActions;`,
     context,
@@ -884,4 +940,318 @@ test("configured inter-page delay updates progress and full-speed bypasses the t
   });
   await fullSpeed.controller.requestDelay();
   assert.deepEqual(fullSpeed.events, []);
+});
+
+// Only synthetic response data reaches these adapters. No Instagram runtime or network.
+function profileAdapter(request, details = async id => [media(id)], { relayModule, template = {} } = {}) {
+  const context = vm.createContext({
+    Error, console, h: "synthetic", st: () => Boolean(relayModule), at: () => relayModule,
+    window: { location: { href: "https://example.test/" } },
+    useInstagramGraphQLAdapter: () => ({ graphqlRequest: options => request(
+      options.graphqlName.includes("Reels") ? "reels" : "posts",
+      context.Ze(options.afterArgs({ after: "stale-template", showProductTagBadge: false, ...template }),
+        options.graphqlName),
+    ) }),
+    normalizeInstagramMediaList: items => items, fetchInstagramMediaDetails: details,
+    isUsableMediaRecord: item => Boolean(item?.id),
+    isAuthenticationRestriction: error => error.status === 401,
+    isHttp429Error: error => error.status === 429,
+    isInstagramRateLimitError: error => error.status === 429,
+    isGraphQLSchemaError: error => error.message.includes("1675012"),
+    errorText: error => error.message,
+    getUserFacingErrorMessage: message => message,
+    __esuitSafeErrorMessage: error => error.message,
+    __esuitErrorCategory: () => "synthetic",
+    __esuitLogRequestFailure() {},
+  });
+  vm.runInContext([
+    between(extensionSource, "function Ze(", "async function et("),
+    between(extensionSource, "function profileFailure(", 'const savedApiModuleName = "PolarisInstapi"'),
+    between(extensionSource, "function readProfileBothResume(", "function createInstagramCollectionQueryAdapter("),
+    "var fetchProfilePostsPage = createProfilePostsQueryAdapter().downloadProfilePostsQuery;",
+    "var fetchProfileReelsPage = createProfileReelsQueryAdapter().downloadProfileReelsQuery;",
+    between(extensionSource, "async function fetchSingleProfilePage(", "async function fetchQueryForDownloadWholeAlbum("),
+  ].join("\n"), context);
+  return {
+    both: query => context.fetchCombinedProfileTimeline(query, "synthetic", "123"),
+    posts: query => context.fetchSingleProfilePage(context.fetchProfilePostsPage, "Posts",
+      { ...query, extractData: { username: "synthetic", id: "123" } }),
+    reels: query => context.fetchSingleProfilePage(context.fetchProfileReelsPage, "Reels",
+      { ...query, extractData: { id: "123" } }),
+    read: context.readProfileBothResume,
+  };
+}
+
+function listing(source, ids, cursor = null) {
+  const key = source === "posts" ? "xdt_api__v1__feed__user_timeline_graphql_connection" : "clips";
+  return [{ data: { [key]: {
+    page_info: { has_next_page: cursor !== null, end_cursor: cursor },
+    edges: ids.map(id => ({ node: media(id) })),
+  } } }];
+}
+
+test("Reels supplies the view-count variable on initial and subsequent listings without a Relay module", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, variables) => {
+    calls.push(variables);
+    return listing(source, [], calls.length === 1 ? "next" : null);
+  });
+  const first = await adapter.reels({});
+  await adapter.reels({ nextParams: first.nextParams });
+  await adapter.posts({});
+  const flag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+  assert.deepEqual(calls.map(vars => vars.after), [undefined, "next", undefined]);
+  for (const vars of calls.slice(0, 2)) {
+    assert.equal(vars[flag], true);
+    assert.equal(vars.__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider, true);
+    assert.equal(vars.__relay_internal__pv__PolarisShortDramaEnabledrelayprovider, true);
+  }
+  assert.equal(Object.hasOwn(calls[2], flag), false);
+});
+
+test("Reels fills incomplete Relay variables and respects explicit provider and template values", async () => {
+  const flag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+  for (const [providers, template, expected] of [
+    [{}, {}, true],
+    [{}, { [flag]: false }, false],
+    [{ [flag]: { get: () => false } }, { [flag]: true }, false],
+    [{ [flag]: { get: () => true } }, { [flag]: false }, true],
+  ]) {
+    let sent;
+    const adapter = profileAdapter((source, variables) => {
+      sent = variables;
+      return listing(source, []);
+    }, undefined, { relayModule: { params: { providedVariables: providers } }, template });
+    await adapter.reels({});
+    assert.equal(sent[flag], expected);
+  }
+});
+
+test("Posts drop stale template cursors, advance pages and replay a plain cursor", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, variables) => {
+    assert.equal(source, "posts");
+    assert.equal(variables.username, "synthetic");
+    calls.push(variables.after);
+    if (!variables.after) return listing(source, ["p1"], "second");
+    if (variables.after === "second") return listing(source, ["p2"], "third");
+    return listing(source, ["p3"]);
+  });
+  const first = await adapter.posts({});
+  assert.equal(first.needSavedCursor, "second");
+  assert.equal(first.items[0].fullName, "synthetic");
+  const second = await adapter.posts({ nextParams: first.nextParams });
+  assert.equal(second.needSavedCursor, "third");
+  const last = await adapter.posts({ resumeCursor: second.needSavedCursor });
+  assert.equal(last.ifHaveMore, false);
+  assert.equal(last.needSavedCursor, "third");
+  assert.equal(last.items[0].id, "p3");
+  assert.deepEqual(calls, [undefined, "second", "third"]);
+});
+
+test("Reels restart drains pending detail IDs before fetching another listing", async () => {
+  const calls = [];
+  function freshAdapter() {
+    return profileAdapter((source, { after }) => {
+      calls.push(["list", after]);
+      return after === "legacy"
+        ? listing(source, ["1", "2", "3", "4", "5", "6"], "next")
+        : listing(source, []);
+    }, async id => {
+      calls.push(["detail", id]);
+      return [media(id)];
+    });
+  }
+  const first = freshAdapter();
+  const page = await first.reels({ resumeCursor: "legacy" });
+  const batch = await first.reels({ nextParams: page.nextParams });
+  assert.deepEqual(Array.from(batch.items, item => item.id), ["1", "2", "3", "4", "5"]);
+  assert.ok(batch.needSavedCursor.startsWith("esuit-profile-reels:"));
+  calls.length = 0;
+  const restarted = createPipelineHarness({ fetchQuery: freshAdapter().reels });
+  await restarted.pipeline.startFetchAndDownload(null, batch.needSavedCursor);
+  assert.deepEqual(calls, [["detail", "6"], ["list", "next"]]);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["6"]);
+});
+
+test("combined restart retains discovered IDs and retries only restricted or unrequested Reel details", async () => {
+  const calls = [];
+  function freshRun(restricted) {
+    const adapter = profileAdapter(source => {
+      calls.push(source);
+      return listing(source, source === "posts" ? ["shared"] : ["shared", "2", "3", "4", "5", "6"]);
+    }, async id => {
+      calls.push(id);
+      if (restricted && id === "2") throw Object.assign(Error("restricted"), { status: 429 });
+      return [media(id)];
+    });
+    return createPipelineHarness({ fetchQuery: adapter.both });
+  }
+  const first = freshRun(true);
+  await first.pipeline.startFetchAndDownload(null);
+  assert.equal(first.pipeline.getPauseState().kind, "enumeration");
+  assert.deepEqual(calls, ["posts", "reels", "shared", "2", "3", "4", "5"]);
+  assert.deepEqual(first.photos.map(item => item.id), ["shared", "3", "4", "5"]);
+  const checkpoint = first.resumeUpdates.at(-1);
+  assert.ok(checkpoint.startsWith("esuit-profile-both:"));
+  calls.length = 0;
+  const restarted = freshRun(false);
+  await restarted.pipeline.startFetchAndDownload(null, checkpoint);
+  assert.deepEqual(calls, ["2", "6"]);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["2", "6"]);
+  assert.equal(restarted.events.filter(([name]) => name === "resume-removed").length, 1);
+});
+
+test("combined restart suppresses a previously discovered post in a later Reel listing", async () => {
+  const request = source => listing(source, source === "posts" ? ["shared"] : ["shared", "new"]);
+  const first = await profileAdapter(request).both({});
+  const restarted = createPipelineHarness({ fetchQuery: profileAdapter(source => {
+    assert.equal(source, "reels");
+    return request(source);
+  }).both });
+  await restarted.pipeline.startFetchAndDownload(null, first.needSavedCursor);
+  assert.deepEqual(restarted.photos.map(item => item.id), ["new"]);
+});
+
+test("invalid prefixed checkpoints are removed before enumeration restarts", async () => {
+  for (const cursor of ['esuit-profile-reels:{"needFetchInfoIds":[null]}',
+    'esuit-profile-both:{"type":"profile-both","seen":[1]}', "esuit-profile-both:{"]) {
+    const run = createPipelineHarness({ fetchQuery: async query => {
+      assert.equal(query.resumeCursor, null);
+      assert.equal(run.events.filter(([name]) => name === "resume-removed").length, 1);
+      return { items: [], ifHaveMore: false };
+    } });
+    await run.pipeline.startFetchAndDownload(null, cursor);
+    assert.equal(run.events.filter(([name]) => name === "resume-removed").length, 2);
+  }
+});
+
+test("completed Posts followed by Reels 1675012 is incomplete and resumes only Reels", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, variables) => {
+    calls.push(source);
+    assert.equal(variables.after, undefined);
+    if (source === "posts") return listing(source, ["post"]);
+    assert.equal(variables.showProductTagBadge, false);
+    if (calls.length === 2) throw Error("1675012 missing_required_variable_value");
+    return listing(source, ["post", "reel"]);
+  });
+  const run = createPipelineHarness({ fetchQuery: adapter.both });
+  await assert.rejects(run.pipeline.startFetchAndDownload(null),
+    /Posts enumeration complete.*Reels incomplete.*initial listing.*1675012/);
+  assert.deepEqual(calls, ["posts", "reels"]);
+  assert.deepEqual(run.photos.map(item => item.id), ["post"]);
+  assert.equal(run.events.some(([name]) => name === "resume-removed"), false);
+  const checkpoint = run.resumeUpdates.at(-1);
+  assert.equal(adapter.read(checkpoint).reelsDone, false);
+  const page = await adapter.both({ resumeCursor: checkpoint });
+  const details = await adapter.both({ nextParams: page.nextParams });
+  assert.equal(details.ifHaveMore, false);
+  assert.deepEqual(Array.from(details.items, item => item.id), ["reel"]);
+  assert.deepEqual(calls, ["posts", "reels", "reels"]);
+});
+
+test("Posts transport failure retains exact page while independent Reels finish", async () => {
+  const calls = [];
+  const adapter = profileAdapter((source, { after }) => {
+    calls.push([source, after]);
+    if (after) throw Error("HTTP transport failure");
+    return source === "posts" ? listing(source, ["p"], "real-page") : listing(source, ["r"]);
+  });
+  const run = createPipelineHarness({ fetchQuery: adapter.both });
+  await assert.rejects(run.pipeline.startFetchAndDownload(null),
+    /Reels enumeration complete.*Posts incomplete.*pagination.*HTTP/);
+  assert.deepEqual(run.photos.map(item => item.id), ["p", "r"]);
+  const saved = adapter.read(run.resumeUpdates.at(-1));
+  assert.equal(saved.postsDone, false);
+  assert.equal(saved.postsNextParams.endCursor, "real-page");
+  assert.equal(saved.reelsDone, true);
+  assert.deepEqual(calls, [["posts", undefined], ["posts", "real-page"], ["reels", undefined]]);
+});
+
+test("Reel detail failures retain siblings, report IDs and avoid a post-completion query", async () => {
+  let requests = 0;
+  const adapter = profileAdapter(source => {
+    requests++;
+    return listing(source, ["ok", "missing", "other"]);
+  }, async id => {
+    if (id === "missing") throw Error("HTTP 404");
+    return [media(id)];
+  });
+  const run = createPipelineHarness({ fetchQuery: adapter.reels });
+  await run.pipeline.startFetchAndDownload(null);
+  assert.deepEqual(run.photos.map(item => item.id), ["ok", "other"]);
+  assert.equal(run.pipeline.getSkipped()[0].postId, "missing");
+  const end = await adapter.reels({ resumeCursor: run.resumeUpdates.at(-1) });
+  assert.equal(end.ifHaveMore, false);
+  assert.equal(requests, 1);
+});
+
+test("Reels pagination rejection and stalled cursors retain the requested page", async () => {
+  for (const failure of ["schema", "stalled"]) {
+    const adapter = profileAdapter((source, { after }) => {
+      if (source === "posts") return listing(source, []);
+      if (after && failure === "schema") throw Error("1675012 missing_required_variable_value");
+      return listing(source, [], "previous");
+    });
+    const run = createPipelineHarness({ fetchQuery: adapter.both });
+    await assert.rejects(run.pipeline.startFetchAndDownload(null), /Reels incomplete.*pagination/);
+    assert.equal(adapter.read(run.resumeUpdates.at(-1)).reelsNextParams.endCursor, "previous");
+  }
+});
+
+test("restricted combined requests pause on the same source and page", async () => {
+  for (const status of [401, 429]) {
+    let restricted = true;
+    const adapter = profileAdapter((source, { after }) => {
+      if (source === "posts") return listing(source, []);
+      if (!after) return listing(source, [], "retry-here");
+      if (restricted) throw Object.assign(Error("restricted"), { status });
+      return listing(source, []);
+    });
+    const run = createPipelineHarness({ fetchQuery: adapter.both });
+    await run.pipeline.startFetchAndDownload(null);
+    assert.equal(run.pipeline.getPauseState().nextParams.reelsNextParams.endCursor, "retry-here");
+    restricted = false;
+    await run.pipeline.resumePaused();
+    assert.equal(run.pipeline.getPauseState(), null);
+  }
+});
+
+test("standalone Reels schema failure is an enumeration failure with no skipped media", async () => {
+  const adapter = profileAdapter(() => [{ errors: [{ code: 1675012, message: "missing_required_variable_value" }] }]);
+  await assert.rejects(adapter.reels({}), error =>
+    /Reels incomplete.*initial listing.*1675012/.test(error.collectionFailure));
+});
+
+test("unknown Posts page is incomplete even if Reels returns an empty terminal page", async () => {
+  const adapter = profileAdapter(source => source === "posts" ? [{ data: {} }] : listing(source, []));
+  const run = createPipelineHarness({ fetchQuery: adapter.both });
+  await assert.rejects(run.pipeline.startFetchAndDownload(null), /Posts incomplete.*Missing profile Posts connection/);
+  const saved = adapter.read(run.resumeUpdates.at(-1));
+  assert.equal(saved.postsDone, false);
+  assert.equal(saved.postsNextParams, undefined);
+  assert.equal(saved.reelsDone, true);
+  assert.equal(run.pipeline.getSkipped().length, 0);
+});
+
+test("restricted Reel details keep the exact failed ID and unrequested tail", async () => {
+  let paused = false;
+  const calls = [];
+  const adapter = profileAdapter(source => listing(source, ["1","2","3","4","5","6"]), async id => {
+    calls.push(id);
+    if (id === "2" && !paused) {
+      paused = true;
+      throw Object.assign(Error("HTTP 429"), { status: 429 });
+    }
+    return [media(id)];
+  });
+  const run = createPipelineHarness({ fetchQuery: adapter.reels });
+  await run.pipeline.startFetchAndDownload(null);
+  assert.deepEqual(Array.from(run.pipeline.getPauseState().nextParams.needFetchInfoIds), ["2","6"]);
+  assert.deepEqual(calls, ["1","2","3","4","5"]);
+  assert.equal(run.pipeline.getSkipped().length, 0);
+  await run.pipeline.resumePaused();
+  assert.deepEqual(calls, ["1","2","3","4","5","2","6"]);
+  assert.equal(run.photos.length, 6);
 });

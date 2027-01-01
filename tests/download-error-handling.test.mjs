@@ -55,7 +55,7 @@ function createGraphQLRetryHarness(requestImplementation) {
     },
     errorText: (error) => error?.message ?? String(error),
     isGraphQLSchemaError: (error) => error?.graphqlSchema === true,
-    isHttp429Error: (error) => error?.status === 429,
+    isInstagramRateLimitError: (error) => error?.status === 429,
     isAuthenticationRestriction: (error) =>
       error?.status === 401 || error?.status === 403,
     console: {
@@ -67,7 +67,7 @@ function createGraphQLRetryHarness(requestImplementation) {
     `${between(
       extensionSource,
       "async function requestGraphQLWithRetries(",
-      'const mt = "useCometRouterDispatcher"',
+      'const routerDispatcherModuleName = "useCometRouterDispatcher"',
     )}
      this.requestGraphQLWithRetries = requestGraphQLWithRetries;`,
     context,
@@ -157,6 +157,7 @@ test("user-facing messages distinguish throttling, authentication, and schema er
     errors.getUserFacingErrorMessage("Cannot query field"),
     /not a rate limit/,
   );
+  assert.doesNotMatch(errors.getUserFacingErrorMessage("1675012 missing_required_variable_value"), /reload/i);
   assert.equal(
     errors.getErrorMessage({ errors: [{ message: "synthetic detail" }] }),
     "synthetic detail",

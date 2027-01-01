@@ -31,7 +31,7 @@
         }
         const u = c(t),
           d = c(l),
-          f = "ESUIT | Photos Downloader for Instagram™",
+          f = "Instagram Media Downloader",
           h = "download-albums-for-instagram",
           g =
             "https://chromewebstore.google.com/detail/esuit-photos-downloader-f/adighedbfmnpjcjlloooichmbjdefane",
@@ -968,30 +968,85 @@
         function pe() {
           return ge;
         }
+        function parseDownloadHistory(text, format) {
+          text = text.replace(/^\uFEFF/, "");
+          function parseExact(json) {
+            // Chrome 103 lacks JSON.parse reviver source text. Validate syntax
+            // first, then quote long integer tokens outside JSON strings.
+            const parsed = JSON.parse(json);
+            if (!/\d{16}|\d[.eE]/.test(json)) return parsed;
+            return JSON.parse(json.replace(
+              /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+              token => {
+                if (token.startsWith('"')) return token;
+                if (!/^\d+$/.test(token)) return "null";
+                return token.length >= 16 ? '"' + token + '"' : token;
+              },
+            ));
+          }
+          function readId(value) {
+            return typeof value === "string" || Number.isSafeInteger(value) ? String(value) : null;
+          }
+          if (format === "json") {
+            const data = parseExact(text);
+            if (!Array.isArray(data?.ids) || data.count !== data.ids.length)
+              throw new Error("Invalid history envelope");
+            return data.ids.map(readId);
+          }
+          const lines = text.split(/\r?\n/);
+          if (format !== "csv" || lines.shift() !== "id_json")
+            throw new Error("Invalid history header");
+          if (lines.at(-1) === "") lines.pop();
+          return lines.map((line) => {
+            if (!/^"(?:[^"]|"")*"$/.test(line)) throw new Error("Invalid CSV row");
+            return readId(parseExact(line.slice(1, -1).replace(/""/g, '"')));
+          });
+        }
         let pendingDownloadedFileIds = [];
         function useDownloadHistory() {
           const downloadedFileIdsRef = t.useRef([]),
+            knownIds = t.useRef(new Set()),
             throttledPersistDownloadedFileIds = t.useMemo(() => e.throttle(persistPendingDownloadedFileIds, 5e3), []);
-          function persistPendingDownloadedFileIds() {
-            (pe().send("appendDownloadedFilesId", pendingDownloadedFileIds), (pendingDownloadedFileIds = []));
+          async function persistPendingDownloadedFileIds() {
+            const batch = pendingDownloadedFileIds;
+            pendingDownloadedFileIds = [];
+            if (!batch.length) return;
+            try {
+              await pe().send("appendDownloadedFilesId", batch);
+            } catch {
+              pendingDownloadedFileIds = batch.concat(pendingDownloadedFileIds);
+              console.error("Download history write failed. Will retry on the next download.");
+            }
+          }
+          function rememberIds(ids) {
+            for (const id of ids) {
+              if (isFileIdDownloaded(id)) continue;
+              knownIds.current.add(String(id));
+              downloadedFileIdsRef.current.push(id);
+            }
           }
           function isFileIdDownloaded(mediaId) {
-            return downloadedFileIdsRef.current.includes(mediaId);
+            return knownIds.current.has(String(mediaId));
           }
           function appendDownloadedFile(mediaId) {
-            downloadedFileIdsRef.current.includes(mediaId) ||
-              pendingDownloadedFileIds.includes(mediaId) ||
-              (downloadedFileIdsRef.current.push(mediaId), pendingDownloadedFileIds.push(mediaId), throttledPersistDownloadedFileIds());
+            if (isFileIdDownloaded(mediaId)) return;
+            rememberIds([mediaId]);
+            pendingDownloadedFileIds.push(mediaId);
+            throttledPersistDownloadedFileIds();
           }
           return (
             t.useEffect(() => {
               pe()
                 .send("getDownloadedFilesId")
-                .then((storedIds) => {
-                  downloadedFileIdsRef.current = storedIds;
-                });
+                .then(rememberIds);
             }, []),
             {
+              rememberIds,
+              resetIds() {
+                knownIds.current.clear();
+                downloadedFileIdsRef.current = [];
+                pendingDownloadedFileIds = [];
+              },
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
               downloadedFilesId: downloadedFileIdsRef,
@@ -1005,15 +1060,19 @@
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
               downloadedFilesId: downloadedFileIdsRef,
+              rememberIds, resetIds,
             } = useDownloadHistory();
-          function clearDownloadedFilesIdCache() {
-            ((downloadedFileIdsRef.current = []), pe().send("clearDownloadedFilesId"), updateUI());
+          async function clearDownloadedFilesIdCache() {
+            await pe().send("clearDownloadedFilesId");
+            resetIds();
+            updateUI();
           }
           return r.jsx(DownloadHistoryContext.Provider, {
             value: {
               downloadedFilesId: downloadedFileIdsRef,
               isFileIdDownloaded: isFileIdDownloaded,
               appendDownloadedFile: appendDownloadedFile,
+              rememberIds,
               clearDownloadedFilesIdCache: clearDownloadedFilesIdCache,
             },
             children: providerProps.children,
@@ -1267,7 +1326,7 @@
               : errorMessage.includes("it was read from disk")
                 ? "The disk where the folder for storing images is located is either full or disconnected. Please check your disk."
                 : isGraphQLSchemaError(errorMessage)
-                  ? "Instagram rejected the GraphQL request because required variables or schema fields do not match. This is not a rate limit; reload Instagram and try again."
+                  ? "Instagram rejected the GraphQL request because required variables or schema fields do not match. This is not a rate limit. The query definition may need an update. Retry the affected collection after it is corrected."
                   : isInstagramRateLimitError(errorMessage)
                     ? "Due to excessive API requests, Instagram returned a rate limit. Please wait before trying again."
                     : errorMessage.includes("HTTP 500 HTTP_SERVER_ERROR")
@@ -1392,13 +1451,13 @@
           const errorMessage = getErrorMessage(error),
             buttonId = `id${Math.ceil(9999 * Math.random())}`;
           modalApi.error({
-            title: "Api Request Error",
+            title: error?.collectionFailure ? "Incomplete profile collection" : "Api Request Error",
             width: 530,
             content: r.jsxs("div", {
               children: [
                 r.jsx("code", {
                   style: { fontSize: 10 },
-                  children: getUserFacingErrorMessage(errorMessage),
+                  children: error?.collectionFailure ?? getUserFacingErrorMessage(errorMessage),
                 }),
                 r.jsxs("div", {
                   style: {
@@ -1431,7 +1490,7 @@
                           new Blob([encodedErrorReport], {
                             type: "application/json;charset=utf-8",
                           }),
-                          "ESUIT error message please send it to the developer.json",
+                          "Instagram Media Downloader diagnostic.json",
                         );
                         const button = document.querySelector(`#${buttonId}`);
                         button && (button.innerHTML = "Downloaded");
@@ -1446,7 +1505,7 @@
                           "https://www.facebook.com/esuitdev",
                           "_blank",
                         ),
-                      children: "Concat ESUIT devloper",
+                      children: "Contact extension maintainer",
                     }),
                   ],
                 }),
@@ -1669,6 +1728,10 @@
           new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
         function Ze(e, t) {
           const n = `${t}.graphql`;
+          const isProfileReels = t === "PolarisProfileReelsTabContentQuery_connection";
+          const viewCountFlag = "__relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider";
+          // Relay replaces the template's provider keys even when its module is incomplete.
+          const templateViewCount = isProfileReels ? e[viewCountFlag] : undefined;
           let r = !1;
           if (st(n))
             try {
@@ -1688,11 +1751,12 @@
             } catch (t) {
               console.error(t);
             }
-          if ("PolarisProfileReelsTabContentQuery_connection" === t && !r) {
+          if (isProfileReels && !r) {
             e.__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider =
               !0;
             e.__relay_internal__pv__PolarisShortDramaEnabledrelayprovider = !0;
           }
+          if (isProfileReels) e[viewCountFlag] ??= templateViewCount ?? true;
           return e;
         }
         async function et(e, t) {
@@ -2078,7 +2142,7 @@
                         )
                       : new Error(String(requestError))),
                 isGraphQLSchemaError(lastError) ||
-                  isHttp429Error(lastError) ||
+                  isInstagramRateLimitError(lastError) ||
                   isAuthenticationRestriction(lastError) ||
                   retryIndex === retryLimit)
               )
@@ -2092,10 +2156,10 @@
             }
           throw lastError || new Error("Unknown error occurred");
         }
-        const mt = "useCometRouterDispatcher";
-        function vt(e) {
-          const r = !!window.location.host.includes("instagram"),
-            i = window.___xf(mt)();
+        const routerDispatcherModuleName = "useCometRouterDispatcher";
+        function useInstagramGraphQLAdapter(options) {
+          const isInstagramHost = !!window.location.host.includes("instagram"),
+            routerDispatcher = window.___xf(routerDispatcherModuleName)();
           return {
             graphqlRequest: async function (
               requestOptions,
@@ -2103,8 +2167,8 @@
             ) {
               return requestGraphQLWithRetries(
                 requestOptions,
-                i,
-                r,
+                routerDispatcher,
+                isInstagramHost,
                 retryOptions,
               );
             },
@@ -6971,7 +7035,7 @@
             if (!collectionToken) return;
             if (resumeDownloadPayloadRef.current && resumeDownloadPayloadRef.current?.lastCursor === lastCursor) return;
             const previousResumeIndex = resumeDownloadPayloadRef.current?.lastIndex ?? 0;
-            messageClient.send("setResumeCursor", {
+            return messageClient.send("setResumeCursor", {
               collectionToken: collectionToken,
               lastCursor: lastCursor,
               lastIndex: downloadCountRef.current + previousResumeIndex,
@@ -7435,18 +7499,18 @@
               ? media.saveFolderPath
               : resolvedFolderName.length > 0 &&
                 (splitByCollection
-                  ? [resolvedFolderName, ...getInstagramCollectionFolderSegments()]
+                  ? [resolvedFolderName, ...getInstagramCollectionFolderSegments(media.highlight)]
                   : [resolvedFolderName])
           );
         }
-        function getInstagramCollectionFolderSegments() {
+        function getInstagramCollectionFolderSegments(highlight = window.currentHighlight) {
           if (~window.location.href.indexOf("/highlights/")) {
             let highlightFolderName = sanitizeFolderName(
-              window.currentHighlight.name,
+              highlight.name,
             );
             return (
               0 === highlightFolderName.trim().length &&
-                (highlightFolderName = window.currentHighlight.id.replace(
+                (highlightFolderName = highlight.id.replace(
                   "highlight",
                   "",
                 )),
@@ -7550,15 +7614,15 @@
                   );
                 if (
                   isGraphQLSchemaError(error) ||
-                  isHttp429Error(error) ||
+                  isInstagramRateLimitError(error) ||
                   isAuthenticationRestriction(error) ||
                   enumerationAttempt >= 3
                 ) {
                   await setIsFetchingNextPageRef(!1);
-                  if (isHttp429Error(error) || isAuthenticationRestriction(error)) {
+                  if (isInstagramRateLimitError(error) || isAuthenticationRestriction(error)) {
                     pausedDownloadRef.current = createPausedDownload(error, {
                       kind: "enumeration",
-                      nextParams: isSavedCollectionRoute,
+                      nextParams: isSavedCollectionRoute ? true : nextParams,
                       resumeCursor: resumeCursor,
                     });
                     return;
@@ -7567,12 +7631,10 @@
                 }
                 await new Promise((resolveRetryDelay) => setTimeout(resolveRetryDelay, 500 * enumerationAttempt));
               }
-            if (
-              (isUseQuantityControl && (pageResult = applyQuantityGuard(pageResult)),
-              await setIsFetchingNextPageRef(!1),
-              pageResult.needSavedCursor && updateResumeCursor(pageResult.needSavedCursor),
-              !0)
-            ) {
+            if (isUseQuantityControl) pageResult = applyQuantityGuard(pageResult);
+            await setIsFetchingNextPageRef(false);
+            if (pageResult.skippedDetails) skippedErrorsRef.current.push(...pageResult.skippedDetails);
+            {
               const batchResult = await processMediaBatch(pageResult.items);
               if (batchResult?.paused) {
                 pausedDownloadRef.current = createPausedDownload(batchResult.error, {
@@ -7581,11 +7643,14 @@
                   nextParams: pageResult.nextParams,
                   ifHaveMore: pageResult.ifHaveMore,
                   needSavedCursor: pageResult.needSavedCursor,
+                  incomplete: pageResult.incomplete,
                   skipWaiting: pageResult.skipWaiting,
                 });
                 return;
               }
             }
+            if (isStopManuallyRef.current) return;
+            if (pageResult.needSavedCursor) await updateResumeCursor(pageResult.needSavedCursor);
             if (pageResult.pauseError) {
               pausedDownloadRef.current = createPausedDownload(pageResult.pauseError, {
                 kind: "enumeration",
@@ -7597,7 +7662,14 @@
             if (pageResult.ifHaveMore) {
               if ((pageResult.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current)) return;
               await startFetchAndDownload(pageResult.nextParams);
-            } else (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
+            } else await finishEnumeration(pageResult);
+          }
+          async function finishEnumeration(page) {
+            if (page.incomplete)
+              throw Object.assign(new Error(page.incomplete), { collectionFailure: page.incomplete });
+            setScanComplete(true);
+            await waitForSeconds(2);
+            await removeResumeCursor();
           }
           async function downloadMediaWithRetries(media) {
             let mediaAttempt = 0;
@@ -7697,12 +7769,14 @@
               });
               return;
             }
+            if (isStopManuallyRef.current) return;
+            if (pausedState.needSavedCursor) await updateResumeCursor(pausedState.needSavedCursor);
             if (pausedState.ifHaveMore) {
               if ((pausedState.skipWaiting || (await waitBeforeAccountRequest(), await waitForConfiguredRequestDelay()), isStopManuallyRef.current))
                 return;
               return startFetchAndDownload(pausedState.nextParams);
             }
-            (setScanComplete(!0), await waitForSeconds(2), removeResumeCursor());
+            await finishEnumeration(pausedState);
           }
           function getPauseState() {
             return pausedDownloadRef.current;
@@ -7722,12 +7796,46 @@
           };
         }
         function Lr() {
-          const { clearDownloadedFilesIdCache: e, downloadedFilesId: i } =
+          const { clearDownloadedFilesIdCache: e, downloadedFilesId: i, rememberIds } =
               t.useContext(DownloadHistoryContext),
             { messageApi: o } = t.useContext(L),
             [loading, setLoading] = t.useState(!1);
-          function s() {
-            (e(), o.success("Cleanup successful."));
+          async function s() {
+            try {
+              await e();
+              o.success("Cleanup successful.");
+            } catch {
+              o.error("Could not clear download history.");
+            }
+          }
+          function chooseHistory() {
+            const picker = document.createElement("input");
+            picker.type = "file";
+            picker.accept = ".json,.csv";
+            picker.onchange = async () => {
+              const file = picker.files[0];
+              if (!file) return;
+              setLoading(true);
+              try {
+                const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+                const ids = parseDownloadHistory(text, file.name.split(".").pop().toLowerCase());
+                const result = await pe().send("importDownloadedFilesId", ids);
+                const { imported, duplicates, invalid, total } = result;
+                const report = `Imported ${imported}. Duplicates ${duplicates}. Invalid ${invalid}. Total stored ${total}.`;
+                if (!imported && !duplicates && invalid) return o.error(report, 10);
+                o.success(report, 10);
+                try {
+                  rememberIds(await pe().send("getDownloadedFilesId"));
+                } catch {
+                  o.warning("History saved. Reload to refresh downloaded IDs.");
+                }
+              } catch {
+                o.error("Import failed. Check the exported JSON or CSV file and available storage.");
+              } finally {
+                setLoading(false);
+              }
+            };
+            picker.click();
           }
           function csvCell(e) {
             const t = JSON.stringify(e);
@@ -7802,6 +7910,12 @@
                   children: "Export Download History",
                 }),
               }),
+              r.jsx(n.Button, {
+                size: "small",
+                disabled: loading,
+                onClick: chooseHistory,
+                children: "Import Download History",
+              }),
               i.current.length > 0 &&
                 r.jsx(n.Tooltip, {
                   title: r.jsxs(r.Fragment, {
@@ -7814,6 +7928,7 @@
                   }),
                   children: r.jsx(n.Button, {
                     icon: r.jsx(a.DatabaseOutlined, {}),
+                    disabled: loading,
                     size: "small",
                     type: "text",
                     onClick: s,
@@ -7902,7 +8017,7 @@
               }),
               r.jsxs(n.Row, {
                 justify: "space-between",
-                style: { width: "100%" },
+                style: { width: "100%", rowGap: 12 },
                 children: [
                   r.jsxs(n.Space, {
                     size: 4,
@@ -8084,7 +8199,8 @@
               resetSkipped: resetSkipped,
               getSkipped: getSkipped,
             } = createCollectionDownloadPipeline(),
-            [pauseState, setPauseState] = t.useState(null);
+            [pauseState, setPauseState] = t.useState(null),
+            [incompleteMessage, setIncompleteMessage] = t.useState("");
           function showSkipped(items) {
             if (!items.length) return;
             modalApi.warning({
@@ -8093,14 +8209,14 @@
                 children: [
                   r.jsx("p", {
                     children:
-                      "These items failed after 3 attempts and were skipped:",
+                      "These media items could not be retrieved or downloaded:",
                   }),
                   r.jsxs("ul", {
                     children: items.map((skippedItem) =>
                       r.jsx(
                         "li",
                         {
-                          children: `${skippedItem.postUrl} ? ${skippedItem.errorMessage} (${skippedItem.errorCategory}; ${skippedItem.attempts} attempts)`,
+                          children: `${skippedItem.postUrl} ? ${skippedItem.errorMessage} (${skippedItem.errorCategory}, ${skippedItem.attempts} attempt${skippedItem.attempts === 1 ? "" : "s"})`,
                         },
                         skippedItem.postId,
                       ),
@@ -8114,9 +8230,10 @@
             const items = photosArrRef.current || [],
               downloaded = items.filter((media) => "done" === media.status).length,
               skipped = items.filter((media) => "skip" === media.status).length,
-              failed = items.filter((media) => "error" === media.status).length;
+              failed = items.filter((media) => "error" === media.status).length,
+              detailFailures = getSkipped().filter((entry) => entry.operation === "media_metadata_retrieval").length;
             messageApi.info(
-              `Discovered: ${items.length}; Downloaded: ${downloaded}; Skipped: ${skipped}; Failed: ${failed}`,
+              `Discovered: ${items.length}; Downloaded: ${downloaded}; Skipped: ${skipped}; Failed: ${failed}${detailFailures ? "; Skipped Reel details: " + detailFailures : ""}`,
             );
           }
           function finishRun(promise) {
@@ -8125,17 +8242,24 @@
                 const paused = getPauseState();
                 (setPauseState(paused), setStep(BulkDownloadStep.DONE));
                 if (paused) return;
-                (showSkipped(getSkipped()), showSummary());
+                const skipped = getSkipped();
+                if (skipped.length)
+                  setIncompleteMessage("Processing finished with " + skipped.length + " failed media items skipped.");
+                showSkipped(skipped);
+                showSummary();
               })
               .catch((error) => {
                 (console.error(error),
+                  setIncompleteMessage(error?.collectionFailure ?? "Download interrupted before completion."),
                   (isStopManuallyRef.current = !1),
                   setStep(BulkDownloadStep.DONE),
+                  error?.collectionFailure && (showSkipped(getSkipped()), showSummary()),
                   showApiRequestErrorModal(modalApi, error));
               });
           }
           function startDownload(resumeCursor) {
             (resetSkipped(),
+              setIncompleteMessage(""),
               setPauseState(null),
               saveMemoSettings(),
               (isStopManuallyRef.current = !1),
@@ -8171,6 +8295,7 @@
               title: "",
               footer: r.jsxs(n.Space, {
                 size: 12,
+                style: { marginLeft: "auto" },
                 children: [
                   step === BulkDownloadStep.OPTIONS &&
                     r.jsxs(r.Fragment, {
@@ -8190,7 +8315,7 @@
                         type: "primary",
                         danger: !0,
                         onClick: () => {
-                          ((isStopManuallyRef.current = !0), setStep(BulkDownloadStep.DONE));
+                          ((isStopManuallyRef.current = !0), setIncompleteMessage("Download stopped."), setStep(BulkDownloadStep.DONE));
                         },
                         children: "Stop",
                       }),
@@ -8227,8 +8352,8 @@
                           style: { padding: 24, textAlign: "center" },
                           children: [
                             r.jsx("div", {
-                              children: isHttp429Error(pauseState.error)
-                                ? "Paused: Instagram returned HTTP 429. Wait for the restriction to lift, then resume."
+                              children: isInstagramRateLimitError(pauseState.error)
+                                ? "Paused: Instagram rate limit. Wait for the restriction to lift, then resume."
                                 : "Paused: Instagram requires authentication or a security check. Resolve it, then resume.",
                             }),
                             null !== pauseState.retryAfterMs &&
@@ -8238,6 +8363,8 @@
                               }),
                           ],
                         })
+                      : incompleteMessage
+                        ? r.jsx("div", { role: "alert", style: { padding: 24 }, children: incompleteMessage })
                       : 0 === downloadCountRef.current
                         ? r.jsx(DownloadEmptyState, {})
                         : r.jsx(BulkDownloadProgress, {
@@ -8299,6 +8426,7 @@
             } = t.useContext(DownloadSettingsContext),
             { requestDirPicker: requestDirPicker } = useDirectoryPicker(),
             [isLoading, setIsLoading] = t.useState(!0),
+            [loadError, setLoadError] = t.useState(""),
             [mediaItems, setMediaItems] = t.useState([]),
             [selectedMediaIds, setSelectedMediaIds] = t.useState([]),
             downloadedMediaIdsRef = t.useRef([]),
@@ -8306,7 +8434,7 @@
             isPartialSelection = t.useMemo(() => selectedMediaIds.length > 0 && selectedMediaIds.length < mediaItems.length, [selectedMediaIds, mediaItems]),
             isAllSelected = t.useMemo(() => selectedMediaIds.length === mediaItems.length, [selectedMediaIds, mediaItems]);
           async function downloadSelectedMedia() {
-            requestDirPicker().then(async (selectedDirectory) => {
+            return requestDirPicker().then(async (selectedDirectory) => {
               if (selectedDirectory) {
                 resetDuplicateFilenameCounts();
                 const mediaItemsToDownload = mediaItems.filter((media) => selectedMediaIds.includes(media.id));
@@ -8332,32 +8460,57 @@
             });
           }
           function toggleMediaSelection(mediaId, isSelected) {
-            if (isSelected) selectedMediaIds.push(mediaId);
-            else {
-              const selectedIndex = selectedMediaIds.indexOf(mediaId);
-              selectedMediaIds.splice(selectedIndex, 1);
-            }
-            setSelectedMediaIds([...selectedMediaIds]);
+            setSelectedMediaIds(ids => isSelected
+              ? ids.includes(mediaId) ? ids : [...ids, mediaId]
+              : ids.filter(id => id !== mediaId));
           }
           function toggleAllMediaSelection(event) {
             setSelectedMediaIds(event.target.checked ? mediaItems.map((media) => media.id) : []);
           }
           return (
             t.useEffect(() => {
-              isLoading || setSelectedMediaIds(mediaItems.map((media) => media.id));
-            }, [isLoading]),
-            t.useEffect(() => {
+              const query = fetchQueryRef.current;
+              let active = true;
+              setIsLoading(true);
+              setLoadError("");
+              setMediaItems([]);
+              setSelectedMediaIds([]);
+              downloadedMediaIdsRef.current = [];
+              function finish(items, error = "") {
+                if (!active) return;
+                if (query !== fetchQueryRef.current) {
+                  items = [];
+                  error = "Selection changed. Reopen the selection dialog.";
+                }
+                active = false;
+                clearTimeout(timer);
+                setMediaItems(items);
+                setSelectedMediaIds(items.map(media => media.id));
+                setLoadError(error);
+                setIsLoading(false);
+              }
+              const timer = setTimeout(() => finish([], "Loading media timed out."), 30000);
               (async () => {
-                if ((setIsLoading(!0), fetchQueryRef.current)) {
-                  const { items: queryResult } = await fetchQueryRef.current({ nextParams: null });
-                  (setMediaItems(queryResult), setIsLoading(!1));
+                try {
+                  const result = await query({ nextParams: null });
+                  if (!Array.isArray(result?.items) || !result.items.every(isUsableMediaRecord))
+                    throw new Error("Invalid selection response");
+                  finish(result.items);
+                } catch (error) {
+                  finish([], isAuthenticationRestriction(error) || isInstagramRateLimitError(error)
+                    ? getUserFacingErrorMessage(errorText(error))
+                    : error?.message?.match(/^(No matching Highlight media in viewer document|Missing reel ID|Missing reel list|Missing current reel items|Missing Highlight media details|Highlight request failed(?: \(HTTP \d{3}\))?|Highlight request module unavailable|No usable reel media)$/)?.[0] ?? "Could not load media for selection.");
                 }
               })();
+              return () => {
+                active = false;
+                clearTimeout(timer);
+              };
             }, [fetchQueryRef.current]),
             r.jsx(Ur, {
               title: "Select to Download",
               footer: r.jsx(n.Button, {
-                disabled: 0 === selectedMediaIds.length,
+                disabled: isLoading || !selectedMediaIds.length,
                 type: "primary",
                 onClick: () => downloadSelectedMedia(),
                 children: "Select a Folder to Download",
@@ -8372,7 +8525,11 @@
                     },
                     children: r.jsx(n.Spin, {}),
                   })
-                : r.jsxs(n.Row, {
+                : loadError
+                  ? r.jsx(n.Alert, { type: "error", message: loadError })
+                  : !mediaItems.length
+                    ? r.jsx("div", { role: "status", children: "No media available." })
+                    : r.jsxs(n.Row, {
                     gutter: [12, 12],
                     style: {
                       maxHeight: 400,
@@ -8402,6 +8559,10 @@
                                 borderRadius: 4,
                               },
                               children: [
+                                media.isVideo && r.jsx("span", {
+                                  style: { position: "absolute", right: 6, bottom: 6, zIndex: 2, color: "white", background: "#000a", padding: "2px 6px" },
+                                  children: "Video",
+                                }),
                                 r.jsx("div", {
                                   style: {
                                     position: "absolute",
@@ -8409,7 +8570,7 @@
                                     top: 0,
                                     bottom: 0,
                                     right: 0,
-                                    backgroundImage: `url(${media.thumbnail})`,
+                                    backgroundImage: `url("${media.thumbnail}")`,
                                     backgroundPosition: "center",
                                     backgroundSize: "contain",
                                     backgroundRepeat: "no-repeat",
@@ -8426,6 +8587,7 @@
                                     zIndex: 2,
                                   },
                                   children: r.jsx(n.Checkbox, {
+                                    "aria-label": `${media.isVideo ? "Video" : "Image"} ${media.id}`,
                                     checked: selectedMediaIds.includes(media.id),
                                     onChange: (event) => toggleMediaSelection(media.id, event.target.checked),
                                   }),
@@ -8442,6 +8604,7 @@
                                       justifyContent: "center",
                                       alignItems: "center",
                                       backgroundColor: "rgba(0,0,0,0.4)",
+                                      pointerEvents: "none",
                                       zIndex: 3,
                                     },
                                     children: r.jsx(a.CheckOutlined, {
@@ -9780,43 +9943,43 @@
           }
           return { video: n, audio: t };
         }
-        const mo = "PolarisInstapi",
-          vo = "PolarisMediaConstants";
-        async function yo(t) {
+        const mediaApiModuleName = "PolarisInstapi",
+          mediaConstantsModuleName = "PolarisMediaConstants";
+        async function fetchInstagramMediaDetails(mediaId) {
           try {
-            const n = await window.___xf(mo).apiGet(`/api/v1/media/${t}/info/`);
-            return wo(
-              e.get(n, "data.items", []).map((t) => ({
-                ...t,
-                authorName: e.get(t, "user.username"),
-                fullName: e.get(t, "user.full_name"),
+            const response = await window.___xf(mediaApiModuleName).apiGet(`/api/v1/media/${mediaId}/info/`);
+            return normalizeInstagramMediaList(
+              e.get(response, "data.items", []).map((item) => ({
+                ...item,
+                authorName: e.get(item, "user.username"),
+                fullName: e.get(item, "user.full_name"),
               })),
             );
-          } catch (e) {
+          } catch (error) {
             __esuitLogRequestFailure(
-              `/api/v1/media/${t}/info/`,
+              `/api/v1/media/${mediaId}/info/`,
               "media_metadata_retrieval",
-              t,
-              e,
+              mediaId,
+              error,
             );
-            throw e;
+            throw error;
           }
         }
-        function isUsableMediaRecord(e) {
+        function isUsableMediaRecord(media) {
           return (
-            !!e &&
-            "object" == typeof e &&
-            (("string" == typeof e.id && e.id.length > 0) ||
-              ("number" == typeof e.id && Number.isFinite(e.id))) &&
-            "string" == typeof e.uri &&
-            e.uri.length > 0
+            !!media &&
+            "object" == typeof media &&
+            (("string" == typeof media.id && media.id.length > 0) ||
+              ("number" == typeof media.id && Number.isFinite(media.id))) &&
+            "string" == typeof media.uri &&
+            media.uri.length > 0
           );
         }
-        function wo(e) {
-          const t = [];
-          if (!Array.isArray(e))
+        function normalizeInstagramMediaList(rawItems) {
+          const mediaItems = [];
+          if (!Array.isArray(rawItems))
             throw new TypeError("Media normalization expected an array.");
-          for (const raw of e) {
+          for (const raw of rawItems) {
             if (!raw || "object" != typeof raw) {
               console.warn(
                 "Skipping malformed media record during normalization.",
@@ -9825,7 +9988,7 @@
             }
             let normalized;
             try {
-              normalized = xo(raw);
+              normalized = normalizeInstagramMediaItem(raw);
             } catch (error) {
               console.warn(
                 "Skipping malformed media record during normalization.",
@@ -9843,84 +10006,84 @@
                 );
                 continue;
               }
-              t.push(media);
+              mediaItems.push(media);
             }
           }
-          return t;
+          return mediaItems;
         }
-        function xo(t) {
+        function normalizeInstagramMediaItem(item) {
           window.itemMediaTypes ||
-            (window.itemMediaTypes = window.___xf(vo).MediaTypes);
-          const n = window.itemMediaTypes,
-            r = t.media_type,
-            i = e.get(t, "carousel_media", []);
-          if ([n.VIDEO].includes(r)) {
-            const n = e.get(t, "image_versions2.candidates", []);
-            if (0 === n.length) return;
-            const r = _o(n) ?? "",
-              i = _o(e.get(t, "video_versions", [])),
-              { video: o, audio: a } = po(t.video_dash_manifest ?? null),
-              s = o && a ? { video: o, audio: a } : void 0,
-              l =
+            (window.itemMediaTypes = window.___xf(mediaConstantsModuleName).MediaTypes);
+          const mediaTypes = window.itemMediaTypes,
+            mediaType = item.media_type,
+            carouselItems = e.get(item, "carousel_media", []);
+          if ([mediaTypes.VIDEO].includes(mediaType)) {
+            const posterCandidates = e.get(item, "image_versions2.candidates", []);
+            if (0 === posterCandidates.length) return;
+            const thumbnailUrl = selectMediaSourceUrl(posterCandidates) ?? "",
+              videoUrl = selectMediaSourceUrl(e.get(item, "video_versions", [])),
+              { video: videoStream, audio: audioStream } = po(item.video_dash_manifest ?? null),
+              pairedStreams = videoStream && audioStream ? { video: videoStream, audio: audioStream } : void 0,
+              audioUrl =
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.original_sound_info.progressive_download_url",
                 ) ||
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.music_info.music_asset_info.progressive_download_url",
                 ) ||
                 void 0,
-              c =
+              audioTitle =
                 e.get(
-                  t,
+                  item,
                   "clips_metadata.original_sound_info.original_audio_title",
                 ) ||
-                e.get(t, "clips_metadata.music_info.music_asset_info.title") ||
+                e.get(item, "clips_metadata.music_info.music_asset_info.title") ||
                 void 0;
             return {
-              id: t.pk,
-              thumbnail: r,
-              uri: i,
-              authorName: t.authorName,
-              fullName: t.fullName,
-              code: t.code,
+              id: item.pk,
+              thumbnail: thumbnailUrl,
+              uri: videoUrl,
+              authorName: item.authorName,
+              fullName: item.fullName,
+              code: item.code,
               isVideo: !0,
-              createdAt: t.taken_at,
+              createdAt: item.taken_at,
               status: "waiting",
               carouselIndex: 1,
-              hightestSource: s,
-              audioUrl: l,
-              audioTitle: c,
+              hightestSource: pairedStreams,
+              audioUrl: audioUrl,
+              audioTitle: audioTitle,
             };
           }
-          if ([n.CAROUSEL_V2].includes(r)) {
-            if (!Array.isArray(i) || 0 === i.length) return;
-            return i
-              .map((n, r) => {
-                if (!n || "object" != typeof n) {
+          if ([mediaTypes.CAROUSEL_V2].includes(mediaType)) {
+            if (!Array.isArray(carouselItems) || 0 === carouselItems.length) return;
+            return carouselItems
+              .map((child, childIndex) => {
+                if (!child || "object" != typeof child) {
                   console.warn("Skipping malformed carousel media record.");
                   return null;
                 }
                 try {
-                  const { video: i, audio: o } = po(
-                      n.video_dash_manifest ?? null,
+                  const { video: childVideoStream, audio: childAudioStream } = po(
+                      child.video_dash_manifest ?? null,
                     ),
-                    a = i && o ? { video: i, audio: o } : void 0,
-                    media = xo({
-                      ...n,
-                      ...e.pick(t, ["taken_at", "code"]),
-                      authorName: t.authorName,
-                      fullName: t.fullName,
-                      hightestSource: a,
+                    childStreams = childVideoStream && childAudioStream ? { video: childVideoStream, audio: childAudioStream } : void 0,
+                    media = normalizeInstagramMediaItem({
+                      ...child,
+                      ...e.pick(item, ["taken_at", "code"]),
+                      authorName: item.authorName,
+                      fullName: item.fullName,
+                      hightestSource: childStreams,
                     });
                   if (!media) {
                     console.warn("Skipping malformed carousel media record.", {
-                      id: n.pk ?? n.id ?? null,
+                      id: child.pk ?? child.id ?? null,
                     });
                     return null;
                   }
-                  return { ...media, carouselIndex: r + 1 };
+                  return { ...media, carouselIndex: childIndex + 1 };
                 } catch (error) {
                   console.warn(
                     "Skipping malformed carousel media record.",
@@ -9931,96 +10094,68 @@
               })
               .filter(Boolean);
           }
-          if ([n.IMAGE].includes(r)) {
-            const n = e.get(t, "image_versions2.candidates", []);
-            if (0 === n.length) return;
-            const r = _o(n),
-              i = bo(n),
-              { video: o, audio: a } = po(t.video_dash_manifest ?? null),
-              s = o && a ? { video: o, audio: a } : void 0;
+          if ([mediaTypes.IMAGE].includes(mediaType)) {
+            const imageCandidates = e.get(item, "image_versions2.candidates", []);
+            if (0 === imageCandidates.length) return;
+            const imageUrl = selectMediaSourceUrl(imageCandidates),
+              thumbnailUrl = selectThumbnailUrl(imageCandidates),
+              { video: videoStream, audio: audioStream } = po(item.video_dash_manifest ?? null),
+              pairedStreams = videoStream && audioStream ? { video: videoStream, audio: audioStream } : void 0;
             return {
-              id: t.pk,
-              thumbnail: i,
-              uri: r,
-              code: t.code,
-              authorName: t.authorName,
-              fullName: t.fullName,
+              id: item.pk,
+              thumbnail: thumbnailUrl,
+              uri: imageUrl,
+              code: item.code,
+              authorName: item.authorName,
+              fullName: item.fullName,
               isVideo: !1,
-              createdAt: t.taken_at,
+              createdAt: item.taken_at,
               status: "waiting",
               carouselIndex: 1,
-              hightestSource: s,
+              hightestSource: pairedStreams,
             };
           }
         }
-        function bo(e) {
-          return e.sort((e, t) => {
-            let n = e.width * e.height,
-              r = t.width * t.height;
-            return e.width === e.height && t.width === t.height
-              ? n - r
-              : e.width === e.height
+        function selectThumbnailUrl(candidates) {
+          return candidates.sort((left, right) => {
+            let leftArea = left.width * left.height,
+              rightArea = right.width * right.height;
+            return left.width === left.height && right.width === right.height
+              ? leftArea - rightArea
+              : left.width === left.height
                 ? -1
-                : t.width === t.height
+                : right.width === right.height
                   ? 1
-                  : n - r;
+                  : leftArea - rightArea;
           })[0].url;
         }
-        function _o(e) {
-          return e.sort((e, t) => {
-            let n = e.width * e.height,
-              r = t.width * t.height;
-            return e.width === e.height && t.width === t.height
-              ? r - n
-              : e.width === e.height
+        function selectMediaSourceUrl(candidates) {
+          return candidates.sort((left, right) => {
+            let leftArea = left.width * left.height,
+              rightArea = right.width * right.height;
+            return left.width === left.height && right.width === right.height
+              ? rightArea - leftArea
+              : left.width === left.height
                 ? 1
-                : t.width === t.height
+                : right.width === right.height
                   ? -1
-                  : r - n;
+                  : rightArea - leftArea;
           })[0].url;
         }
-        function Co(i) {
-          const o = t.useRef(null);
-          function a() {
-            o.current &&
-              o.current.show({
+        function BulkHighlightsButton(props) {
+          const dialogRef = t.useRef(null);
+          function openBulkHighlights() {
+            dialogRef.current &&
+              dialogRef.current.show({
                 view: DownloadDialogView.DOWNLOAD_ALBUM,
                 collectionId: "",
                 folderName: "",
-                fetchQuery: async (t) => {
-                  const { nextParams: n } = t;
-                  let r = [];
-                  r = n ? n.highlights : i.highlightsId.map((e) => ({ id: e }));
-                  const o = r.shift();
-                  if (!o) throw new Error("empty highlightsArr");
-                  const a = await window
-                      .require("PolarisInstapi")
-                      .apiGet("/api/v1/feed/reels_media/", {
-                        query: { reel_ids: [o?.id] },
-                      }),
-                    s = e.get(a, `data.reels["${o?.id}"].title`);
-                  window.currentHighlight = { ...o, name: s };
-                  const l = Object.values(a.data.reels);
-                  let c = [];
-                  return (
-                    l.map((t) => {
-                      c.push(
-                        ...wo(
-                          t.items.map((n) => ({
-                            ...n,
-                            authorName: e.get(t, "user.username"),
-                            fullName: e.get(t, "user.full_name"),
-                          })),
-                        ),
-                      );
-                    }),
-                    (c = c.flat()),
-                    {
-                      ifHaveMore: r.length > 0,
-                      items: c,
-                      nextParams: { highlights: r },
-                    }
-                  );
+                fetchQuery: async (queryOptions) => {
+                  const pending = queryOptions.nextParams?.highlights ?? props.highlightsId;
+                  if (!Array.isArray(pending)) throw new Error("Missing Highlight list");
+                  const [currentId, ...remaining] = pending;
+                  const items = pending.length ? await loadHighlightItems(currentId, true) : [];
+                  return { ifHaveMore: remaining.length > 0, items, nextParams: { highlights: remaining } };
                 },
               });
           }
@@ -10031,7 +10166,7 @@
                 children: r.jsxs(n.Button, {
                   type: "primary",
                   style: { position: "fixed", top: 12, left: 147, zIndex: 9 },
-                  onClick: a,
+                  onClick: openBulkHighlights,
                   children: [
                     r.jsx(n.Avatar, {
                       src: window.__DownloadAlbumsForInstagramIcon,
@@ -10046,110 +10181,117 @@
                   ],
                 }),
               }),
-              r.jsx(DownloadDialogController, { ref: o }),
+              r.jsx(DownloadDialogController, { ref: dialogRef }),
             ],
           });
         }
-        function So(e) {
+        function BulkHighlightsControls(props) {
           return X()
             ? r.jsx(te, {
-                children: r.jsx(Co, { highlightsId: e.highlightsId }),
+                children: r.jsx(BulkHighlightsButton, { highlightsId: props.highlightsId }),
               })
             : null;
         }
-        const To = t.memo(So, (e, t) => e.highlightsId === t.highlightsId),
-          Eo = "PolarisInstapi";
-        function Fo() {
-          function t(t) {
-            const n = [];
+        const MemoizedBulkHighlightsControls = t.memo(BulkHighlightsControls, (previousProps, nextProps) => previousProps.highlightsId === nextProps.highlightsId),
+          hashtagApiModuleName = "PolarisInstapi";
+        function createHashtagQueryAdapter() {
+          function collectHashtagMedia(response) {
+            const gridMedia = [];
             return (
-              t?.data?.media_grid?.sections.forEach((e) => {
-                const t = e.layout_content;
-                (t.medias &&
-                  t.medias.forEach((e) => {
-                    e.media && n.push(e.media);
+              response?.data?.media_grid?.sections.forEach((section) => {
+                const layout = section.layout_content;
+                (layout.medias &&
+                  layout.medias.forEach((entry) => {
+                    entry.media && gridMedia.push(entry.media);
                   }),
-                  t.media && n.push(...t.media),
-                  t.two_by_two_item?.channel?.media &&
-                    n.push(t.two_by_two_item.channel.media));
+                  layout.media && gridMedia.push(...layout.media),
+                  layout.two_by_two_item?.channel?.media &&
+                    gridMedia.push(layout.two_by_two_item.channel.media));
               }),
-              e.uniqBy(n, "id")
+              e.uniqBy(gridMedia, "id")
             );
           }
           return {
-            downloadHashTagPost: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                { tag: a } = o,
-                s = { query: a };
-              (r?.next_max_id
-                ? (s.next_max_id = r.next_max_id)
-                : i && (s.next_max_id = i),
-                r?.rank_token && (s.rank_token = r.rank_token));
-              let l = await window
-                .___xf(Eo)
-                .apiGet("/api/v1/fbsearch/web/top_serp", { query: s });
-              const c = t(l),
-                u = e.get(l, "data.media_grid.has_more", !1),
-                d = e.get(l, "data.media_grid.next_max_id", ""),
-                f = e.get(l, "data.media_grid.rank_token", "");
+            downloadHashTagPost: async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor, extractData: extractData } = queryOptions,
+                { tag: tag } = extractData,
+                query = { query: tag };
+              (nextParams?.next_max_id
+                ? (query.next_max_id = nextParams.next_max_id)
+                : resumeCursor && (query.next_max_id = resumeCursor),
+                nextParams?.rank_token && (query.rank_token = nextParams.rank_token));
+              let response = await window
+                .___xf(hashtagApiModuleName)
+                .apiGet("/api/v1/fbsearch/web/top_serp", { query: query });
+              const mediaItems = collectHashtagMedia(response),
+                hasMore = e.get(response, "data.media_grid.has_more", !1),
+                nextMaxId = e.get(response, "data.media_grid.next_max_id", ""),
+                rankToken = e.get(response, "data.media_grid.rank_token", "");
               return {
-                ifHaveMore: u,
-                items: wo(
-                  c.map((e) => ({
-                    ...e,
-                    authorName: e.user.username,
-                    fullName: e.user.full_name,
+                ifHaveMore: hasMore,
+                items: normalizeInstagramMediaList(
+                  mediaItems.map((item) => ({
+                    ...item,
+                    authorName: item.user.username,
+                    fullName: item.user.full_name,
                   })),
                 ),
-                nextParams: { next_max_id: d, rank_token: f },
-                needSavedCursor: r?.next_max_id,
+                nextParams: { next_max_id: nextMaxId, rank_token: rankToken },
+                needSavedCursor: nextParams?.next_max_id,
               };
             },
           };
         }
-        function Do() {
-          const { graphqlRequest: t } = vt({ projectId: h });
+        function profileFailure(source, stage, error) {
+          const reason = isGraphQLSchemaError(error)
+            ? getUserFacingErrorMessage(errorText(error)) + (/1675012/.test(errorText(error)) ? " (1675012)" : "")
+            : __esuitSafeErrorMessage(error);
+          return source + " incomplete (" + stage + "). " + reason;
+        }
+        function validateProfileCursor(more, cursor, previous) {
+          if (typeof more !== "boolean" ||
+              (more && (typeof cursor !== "string" || !cursor.trim() || cursor === previous)))
+            throw new Error("Missing or non-advancing profile pagination state.");
+        }
+        function createProfilePostsQueryAdapter() {
+          const { graphqlRequest: graphqlRequest } = useInstagramGraphQLAdapter({ projectId: h });
           return {
-            downloadProfilePostsQuery: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                { username: a, id: s } = o,
-                l = { username: a };
-              if (r) {
-                const { endCursor: e } = r;
-                l.after = e;
+            downloadProfilePostsQuery: async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor, extractData: profile } = queryOptions,
+                { username: username, id: profileId } = profile,
+                requestVariables = { username: username };
+              if (nextParams) {
+                const { endCursor: endCursor } = nextParams;
+                requestVariables.after = endCursor;
               }
-              i && (l.after = i);
-              const c = await t({
+              resumeCursor && (requestVariables.after = resumeCursor);
+              const responseParts = await graphqlRequest({
                   graphqlName: "PolarisProfilePostsTabContentQuery_connection",
-                  afterArgs: (e) => ({ ...e, ...l }),
+                  afterArgs: (templateVariables) => {
+                    const variables = { ...templateVariables, ...requestVariables };
+                    if (!requestVariables.after) delete variables.after;
+                    return variables;
+                  },
                 }),
-                u = a,
-                d =
+                connection = responseParts?.[0]?.data?.xdt_api__v1__feed__user_timeline_graphql_connection,
+                authorName = username,
+                fullName =
                   ("function" == typeof window.___sf
-                    ? window.___sf(`XDTUserDict:${s}`, "full_name")
-                    : void 0) ?? u,
-                f = e
-                  .get(
-                    c,
-                    "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.edges",
-                    [],
-                  )
-                  .map((e) => ({ ...e.node, authorName: u, fullName: d })),
-                h = e.get(
-                  c,
-                  "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.page_info.has_next_page",
-                  !1,
-                ),
-                g = e.get(
-                  c,
-                  "[0].data.xdt_api__v1__feed__user_timeline_graphql_connection.page_info.end_cursor",
-                  "",
-                );
+                    ? window.___sf(`XDTUserDict:${profileId}`, "full_name")
+                    : void 0) ?? authorName,
+                hasNextPage = connection?.page_info?.has_next_page,
+                endCursor = connection?.page_info?.end_cursor;
+              const failure = responseParts?.find?.((part) => part?.errors?.length)?.errors[0];
+              if (failure) throw new Error([failure.code, failure.message].join(" "));
+              if (!Array.isArray(connection?.edges))
+                throw new Error("Missing profile Posts connection.");
+              validateProfileCursor(hasNextPage, endCursor, requestVariables.after);
+              const postRecords = connection.edges.map((edge) => ({ ...edge.node, authorName: authorName, fullName: fullName }));
               return {
-                ifHaveMore: h,
-                items: wo(f),
-                nextParams: { endCursor: g },
-                needSavedCursor: l?.after,
+                ifHaveMore: hasNextPage,
+                items: normalizeInstagramMediaList(postRecords),
+                nextParams: { endCursor: endCursor },
+                needSavedCursor: hasNextPage ? endCursor : requestVariables?.after,
               };
             },
           };
@@ -10160,7 +10302,7 @@
           try {
             const module = at(moduleName),
               variables = module?.variables ?? module?.params?.variables;
-            if (Number.isFinite(variables?.[variableName]))
+            if (typeof variables?.[variableName] === "boolean" || Number.isFinite(variables?.[variableName]))
               return variables[variableName];
             const definitions =
                 module?.operation?.argumentDefinitions ??
@@ -10169,7 +10311,7 @@
               definition = definitions.find(
                 (argument) => argument?.name === variableName,
               );
-            return Number.isFinite(definition?.defaultValue)
+            return typeof definition?.defaultValue === 'boolean' || Number.isFinite(definition?.defaultValue)
               ? definition.defaultValue
               : void 0;
           } catch (error) {
@@ -10199,8 +10341,7 @@
                     node?.media ?? node?.clip?.media ?? edge?.media ?? node,
                   id = media?.pk ?? media?.id ?? media?.media_id;
                 if (null == id || "" === String(id)) {
-                  console.warn("Skipping Reels entry without a media ID.");
-                  continue;
+                  throw new Error("Profile Reels listing contains an unidentified entry.");
                 }
                 (ids.push(String(id)), (valid = !0));
               }
@@ -10265,106 +10406,102 @@
           }
           return state;
         }
-        function ko() {
-          const { graphqlRequest: t } = vt({ projectId: h });
+        function createProfileReelsQueryAdapter() {
+          const { graphqlRequest: graphqlRequest } = useInstagramGraphQLAdapter({ projectId: h });
           async function fetchReelDetails(state) {
             const batch = state.needFetchInfoIds.slice(0, 5),
-              results = await Promise.allSettled(batch.map((id) => yo(id))),
+              results = await Promise.allSettled(batch.map((id) => fetchInstagramMediaDetails(id))),
               restricted = results.find(
                 (result) =>
                   "rejected" === result.status &&
-                  (isHttp429Error(result.reason) ||
+                  (isInstagramRateLimitError(result.reason) ||
                     isAuthenticationRestriction(result.reason)),
               );
-            if (restricted) {
-              const retryIds = batch.filter(
-                  (id, index) => "rejected" === results[index].status,
-                ),
-                nextParams = {
-                  ...state,
-                  needFetchInfoIds: [
-                    ...retryIds,
-                    ...state.needFetchInfoIds.slice(batch.length),
-                  ],
-                },
-                items = results.flatMap((result) =>
-                  "fulfilled" === result.status ? result.value : [],
-                );
-              return {
-                ifHaveMore: !0,
-                items,
-                nextParams,
-                pauseError: restricted.reason,
-                needSavedCursor: `esuit-profile-reels:${JSON.stringify(nextParams)}`,
-              };
+            const skippedDetails = [], retryIds = [], items = [];
+            for (const [index, result] of results.entries()) {
+              const id = batch[index];
+              if (result.status === "fulfilled" && result.value?.length) {
+                items.push(...result.value);
+                continue;
+              }
+              if (restricted && result.status === "rejected") {
+                retryIds.push(id);
+                continue;
+              }
+              const error = result.reason ?? new Error("No downloadable media returned.");
+              skippedDetails.push({
+                postId: id,
+                postUrl: "Reel ID " + id,
+                attempts: 1,
+                operation: "media_metadata_retrieval",
+                errorCategory: __esuitErrorCategory(error),
+                errorMessage: __esuitSafeErrorMessage(error),
+              });
             }
-            const failed = results.find(
-              (result) => "rejected" === result.status,
-            );
-            if (failed) throw failed.reason;
-            const items = results.flatMap((result) => result.value),
-              nextParams = {
-                ...state,
-                needFetchInfoIds: state.needFetchInfoIds.slice(batch.length),
-              };
+            const nextParams = {
+              ...state,
+              needFetchInfoIds: retryIds.concat(state.needFetchInfoIds.slice(batch.length)),
+            };
             return {
-              ifHaveMore:
-                nextParams.needFetchInfoIds.length > 0 || !!nextParams.hasNext,
+              ifHaveMore: nextParams.needFetchInfoIds.length > 0 || !!nextParams.hasNext,
               items,
+              skippedDetails,
+              pauseError: restricted?.reason,
               nextParams,
               needSavedCursor: `esuit-profile-reels:${JSON.stringify(nextParams)}`,
             };
           }
           return {
-            downloadProfileReelsQuery: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                resumeState = readProfileReelsResume(i),
-                pending = r ? readProfileReelsResume(r) : resumeState;
-              if (r && !pending)
-                console.warn(
-                  "Ignoring malformed in-memory profile Reels pagination state.",
-                );
+            downloadProfileReelsQuery: async (queryOptions) => {
+              const { nextParams: pageParams, resumeCursor: resumeCursor, extractData: profile } = queryOptions,
+                resumeState = readProfileReelsResume(resumeCursor),
+                pending = pageParams ? readProfileReelsResume(pageParams) : resumeState;
+              if (pageParams && !pending)
+                throw new Error("Invalid profile Reels pagination state.");
               if (pending?.needFetchInfoIds?.length > 0)
                 return fetchReelDetails(pending);
-              const { id: s } = o,
+              if (pending?.hasNext) validateProfileCursor(true, pending.endCursor);
+              if (pending?.hasNext === false)
+                return { items: [], ifHaveMore: false, nextParams: pending };
+              const { id: profileId } = profile,
                 graphqlName = "PolarisProfileReelsTabContentQuery_connection",
-                l = {
-                  id: s,
-                  first: getGraphQLVariableDefault(graphqlName, "first") ?? 4,
-                  showProductTagBadge:
-                    getGraphQLVariableDefault(
-                      graphqlName,
-                      "showProductTagBadge",
-                    ) ?? !0,
+                requestVariables = {
+                  id: profileId,
+                  first: 4,
+                  showProductTagBadge: true,
                   data: {
                     include_feed_video: !0,
                     page_size: 12,
-                    target_user_id: s,
+                    target_user_id: profileId,
                   },
                 },
                 after =
                   pending?.endCursor ??
-                  ("string" == typeof i && !i.startsWith("esuit-profile-reels:")
-                    ? i
+                  ("string" == typeof resumeCursor && !resumeCursor.startsWith("esuit-profile-reels:")
+                    ? resumeCursor
                     : null);
-              null != after && "" !== after && (l.after = after);
-              const c = await t({
-                  graphqlName: "PolarisProfileReelsTabContentQuery_connection",
-                  afterArgs: (e) => ({
-                    ...e,
-                    ...l,
-                    data: { ...e.data, ...l.data },
-                  }),
+              null != after && "" !== after && (requestVariables.after = after);
+              const responseParts = await graphqlRequest({
+                  graphqlName,
+                  afterArgs: (templateVariables) => {
+                    // The request helper may load the Relay module after the adapter starts.
+                    const variables = { ...templateVariables, ...requestVariables, data: { ...templateVariables.data, ...requestVariables.data } };
+                    for (const name of ["first", "showProductTagBadge"])
+                      variables[name] = getGraphQLVariableDefault(graphqlName, name) ?? templateVariables[name] ?? requestVariables[name];
+                    if (!after) delete variables.after;
+                    return variables;
+                  },
                 }),
-                errors = Array.isArray(c)
-                  ? c.flatMap((e) => e?.errors ?? [])
+                errors = Array.isArray(responseParts)
+                  ? responseParts.flatMap((part) => part?.errors ?? [])
                   : [];
               if (errors.length)
                 throw new Error(
-                  `Profile Reels listing failed: ${errors.map((e) => e?.message ?? e?.code ?? JSON.stringify(e)).join("; ")}`,
+                  `Profile Reels listing failed: ${errors.map((graphQLError) => [graphQLError?.code, graphQLError?.message].filter(Boolean).join(" ") || "unknown error").join("; ")}`,
                 );
-              const connection = findProfileReelsConnection(c),
-                nextParams = {
+              const connection = findProfileReelsConnection(responseParts);
+              validateProfileCursor(connection.hasNext, connection.endCursor, after);
+              const nextParams = {
                   endCursor: connection.endCursor,
                   hasNext: connection.hasNext,
                   needFetchInfoIds: connection.mediaIds,
@@ -10382,69 +10519,69 @@
             },
           };
         }
-        const Oo = "PolarisInstapi",
-          Ao = "ALL_MEDIA_AUTO_COLLECTION";
-        function Io() {
-          const t = async (e) => {
-              const { nextParams: o } = e;
-              if (o) {
-                if (o.collectionId === Ao) {
-                  const e = await r({ nextParams: o.nextParams });
+        const savedApiModuleName = "PolarisInstapi",
+          allMediaCollectionId = "ALL_MEDIA_AUTO_COLLECTION";
+        function createSavedQueryAdapter() {
+          const fetchProfileSavedCollections = async (queryOptions) => {
+              const { nextParams: pageState } = queryOptions;
+              if (pageState) {
+                if (pageState.collectionId === allMediaCollectionId) {
+                  const allPostsPage = await fetchAllSavedPosts({ nextParams: pageState.nextParams });
                   return {
-                    ...e,
+                    ...allPostsPage,
                     nextParams: {
-                      collectionId: Ao,
-                      nextParams: e.nextParams,
+                      collectionId: allMediaCollectionId,
+                      nextParams: allPostsPage.nextParams,
                       collections: [],
                     },
                   };
                 }
-                const e = o.collections.find(
-                    (e) => e.collection_id === o.collectionId,
+                const collectionName = pageState.collections.find(
+                    (collection) => collection.collection_id === pageState.collectionId,
                   ).collection_name,
-                  t = await i({
-                    nextParams: o.nextParams,
-                    extractData: { id: o.collectionId, collectionName: e },
+                  collectionPage = await fetchSavedCollection({
+                    nextParams: pageState.nextParams,
+                    extractData: { id: pageState.collectionId, collectionName: collectionName },
                   });
-                if (t.ifHaveMore)
+                if (collectionPage.ifHaveMore)
                   return {
                     ifHaveMore: !0,
-                    items: t.items.map(
-                      (t) =>
-                        ((t.saveFolderPath = ["Saved", sanitizeFolderName(e)]),
-                        t),
+                    items: collectionPage.items.map(
+                      (media) =>
+                        ((media.saveFolderPath = ["Saved", sanitizeFolderName(collectionName)]),
+                        media),
                     ),
-                    nextParams: { ...o, nextParams: t.nextParams },
+                    nextParams: { ...pageState, nextParams: collectionPage.nextParams },
                   };
-                const n = o.collections.findIndex(
-                    (e) => e.collection_id === o.collectionId,
+                const collectionIndex = pageState.collections.findIndex(
+                    (collection) => collection.collection_id === pageState.collectionId,
                   ),
-                  a = o.collections[n + 1];
-                return a
+                  nextCollection = pageState.collections[collectionIndex + 1];
+                return nextCollection
                   ? {
                       ifHaveMore: !0,
-                      items: t.items.map(
-                        (t) =>
-                          ((t.saveFolderPath = [
+                      items: collectionPage.items.map(
+                        (media) =>
+                          ((media.saveFolderPath = [
                             "Saved",
-                            sanitizeFolderName(e),
+                            sanitizeFolderName(collectionName),
                           ]),
-                          t),
+                          media),
                       ),
                       nextParams: {
-                        collectionId: a.collection_id,
+                        collectionId: nextCollection.collection_id,
                         nextParams: !1,
-                        collections: o.collections,
+                        collections: pageState.collections,
                       },
                     }
-                  : t;
+                  : collectionPage;
               }
               {
-                const e = await jo();
-                return 1 === e.length && e[0].collection_id === Ao
-                  ? t({
+                const collections = await listSavedCollections();
+                return 1 === collections.length && collections[0].collection_id === allMediaCollectionId
+                  ? fetchProfileSavedCollections({
                       nextParams: {
-                        collectionId: Ao,
+                        collectionId: allMediaCollectionId,
                         nextParams: !1,
                         collections: [],
                       },
@@ -10452,214 +10589,242 @@
                   : (n.message.info(
                       'Skip "All Posts". If you want to download it, please manually download it.',
                     ),
-                    t({
+                    fetchProfileSavedCollections({
                       nextParams: {
-                        collectionId: e[1].collection_id,
+                        collectionId: collections[1].collection_id,
                         nextParams: !1,
-                        collections: e.filter(
-                          (e) =>
-                            e.collection_id !== Ao &&
-                            e.collection_media_count > 0,
+                        collections: collections.filter(
+                          (collection) =>
+                            collection.collection_id !== allMediaCollectionId &&
+                            collection.collection_media_count > 0,
                         ),
                       },
                     }));
               }
             },
-            r = async (t) => {
-              const { nextParams: n, resumeCursor: r } = t,
-                i = {};
-              if (n) {
-                const { maxId: e } = n;
-                i.max_id = e;
+            fetchAllSavedPosts = async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor } = queryOptions,
+                query = {};
+              if (nextParams) {
+                const { maxId: maxId } = nextParams;
+                query.max_id = maxId;
               }
-              r && (i.max_id = r);
-              let o;
+              resumeCursor && (query.max_id = resumeCursor);
+              let response;
               try {
-                o = await window
-                  .___xf(Oo)
-                  .apiGet("/api/v1/feed/saved/posts/", { query: i });
-              } catch (e) {
+                response = await window
+                  .___xf(savedApiModuleName)
+                  .apiGet("/api/v1/feed/saved/posts/", { query: query });
+              } catch (error) {
                 __esuitLogRequestFailure(
                   "/api/v1/feed/saved/posts/",
                   "saved_posts_enumeration",
                   null,
-                  e,
+                  error,
                 );
-                throw e;
+                throw error;
               }
-              o = o.data;
-              const a = o.items.map((t) => ({
-                  ...t.media,
-                  authorName: e.get(t.media, "user.username"),
-                  fullName: e.get(t.media, "user.full_name"),
+              response = response.data;
+              const mediaItems = response.items.map((entry) => ({
+                  ...entry.media,
+                  authorName: e.get(entry.media, "user.username"),
+                  fullName: e.get(entry.media, "user.full_name"),
                 })),
-                s = e.get(o, "more_available"),
-                l = e.get(o, "next_max_id");
+                hasMore = e.get(response, "more_available"),
+                nextMaxId = e.get(response, "next_max_id");
               return {
-                ifHaveMore: s,
-                items: wo(a).map(
-                  (e) => ((e.saveFolderPath = ["Saved", "All Posts"]), e),
+                ifHaveMore: hasMore,
+                items: normalizeInstagramMediaList(mediaItems).map(
+                  (media) => ((media.saveFolderPath = ["Saved", "All Posts"]), media),
                 ),
-                nextParams: { maxId: l },
-                needSavedCursor: i.max_id,
+                nextParams: { maxId: nextMaxId },
+                needSavedCursor: query.max_id,
               };
             },
-            i = async (t) => {
-              const { nextParams: n, resumeCursor: r, extractData: i } = t,
-                { id: o, collectionName: a } = i,
-                s = {};
-              if (n) {
-                const { maxId: e } = n;
-                s.max_id = e;
+            fetchSavedCollection = async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor, extractData: extractData } = queryOptions,
+                { id: collectionId, collectionName: collectionName } = extractData,
+                query = {};
+              if (nextParams) {
+                const { maxId: maxId } = nextParams;
+                query.max_id = maxId;
               }
-              r && (s.max_id = r);
-              let l = await window
-                .___xf(Oo)
+              resumeCursor && (query.max_id = resumeCursor);
+              let response = await window
+                .___xf(savedApiModuleName)
                 .apiGet("/api/v1/feed/collection/{id}/posts/", {
-                  query: s,
-                  path: { id: o },
+                  query: query,
+                  path: { id: collectionId },
                 });
-              l = l.data;
-              const c = l.items.map((t) => ({
-                  ...t.media,
-                  authorName: e.get(t.media, "user.username"),
-                  fullName: e.get(t.media, "user.full_name"),
+              response = response.data;
+              const mediaItems = response.items.map((entry) => ({
+                  ...entry.media,
+                  authorName: e.get(entry.media, "user.username"),
+                  fullName: e.get(entry.media, "user.full_name"),
                 })),
-                u = e.get(l, "more_available"),
-                d = e.get(l, "next_max_id");
+                hasMore = e.get(response, "more_available"),
+                nextMaxId = e.get(response, "next_max_id");
               return {
-                ifHaveMore: u,
-                items: wo(c).map((e) => ({
-                  ...e,
+                ifHaveMore: hasMore,
+                items: normalizeInstagramMediaList(mediaItems).map((media) => ({
+                  ...media,
                   saveFolderPath: [
                     "Saved",
-                    sanitizeFolderName(a ?? window.igroute?.params?.slug),
+                    sanitizeFolderName(collectionName ?? window.igroute?.params?.slug),
                   ],
                 })),
-                nextParams: { maxId: d },
-                needSavedCursor: s.max_id,
+                nextParams: { maxId: nextMaxId },
+                needSavedCursor: query.max_id,
               };
             };
           return {
-            downloadProfileAllCollection: t,
-            downloadUsersOwnSavedQuery: r,
-            downloadUsersOwnCollectionQuery: i,
+            downloadProfileAllCollection: fetchProfileSavedCollections,
+            downloadUsersOwnSavedQuery: fetchAllSavedPosts,
+            downloadUsersOwnCollectionQuery: fetchSavedCollection,
           };
         }
-        async function jo(e, t) {
-          t = t || [];
-          const { data: n } = await window
-              .___xf(Oo)
+        async function listSavedCollections(maxId, collections) {
+          collections = collections || [];
+          const { data: data } = await window
+              .___xf(savedApiModuleName)
               .apiGet("/api/v1/collections/list/", {
                 query: {
                   collection_types:
                     '["ALL_MEDIA_AUTO_COLLECTION","MEDIA","AUDIO_AUTO_COLLECTION"]',
                   include_public_only: 0,
                   get_cover_media_lists: !0,
-                  max_id: e,
+                  max_id: maxId,
                 },
               }),
-            { items: r, more_available: i, next_max_id: o } = n;
-          return (t.push(...r), i ? jo(o, t) : t);
+            { items: pageCollections, more_available: hasMore, next_max_id: nextMaxId } = data;
+          return (collections.push(...pageCollections), hasMore ? listSavedCollections(nextMaxId, collections) : collections);
         }
-        function Mo() {
-          const { graphqlRequest: t } = vt({ projectId: h });
+        function createTaggedProfileQueryAdapter() {
+          const { graphqlRequest: graphqlRequest } = useInstagramGraphQLAdapter({ projectId: h });
           return {
-            downloadProfileTaggedQuery: async (n) => {
-              const { nextParams: r, resumeCursor: i, extractData: o } = n,
-                { id: a, username: s } = o;
-              if (r) {
-                const { needFetchPost: e } = r;
-                if (e && e.length > 0) {
-                  const t = e.shift();
+            downloadProfileTaggedQuery: async (queryOptions) => {
+              const { nextParams: nextParams, resumeCursor: resumeCursor, extractData: profile } = queryOptions,
+                { id: profileId, username: username } = profile;
+              if (nextParams) {
+                const { needFetchPost: pendingPosts } = nextParams;
+                if (pendingPosts && pendingPosts.length > 0) {
+                  const preview = pendingPosts.shift();
                   if (
-                    n?.configs?.isSkipDownloadedFile &&
-                    n?.methods?.isFileIdDownloaded(t.id)
+                    queryOptions?.configs?.isSkipDownloadedFile &&
+                    queryOptions?.methods?.isFileIdDownloaded(preview.id)
                   )
                     return (
-                      (t.status = "skip"),
+                      (preview.status = "skip"),
                       {
-                        ifHaveMore: !!r.endCursor || e.length > 0,
-                        items: [t],
+                        ifHaveMore: !!nextParams.endCursor || pendingPosts.length > 0,
+                        items: [preview],
                         nextParams: {
-                          endCursor: r.endCursor,
-                          needFetchPost: e,
-                          ifHaveMore: r.ifHaveMore,
+                          endCursor: nextParams.endCursor,
+                          needFetchPost: pendingPosts,
+                          ifHaveMore: nextParams.ifHaveMore,
                         },
                         skipWaiting: !0,
                       }
                     );
-                  let i = [t];
+                  let mediaItems = [],
+                    skippedDetails;
                   try {
-                    i = await yo(t.id);
-                  } catch (g) {
-                    (console.error(g, t), (t.status = "error"));
+                    mediaItems = await fetchInstagramMediaDetails(preview.id);
+                  } catch (error) {
+                    if (
+                      isInstagramRateLimitError(error) ||
+                      isAuthenticationRestriction(error)
+                    ) {
+                      pendingPosts.unshift(preview);
+                      return {
+                        items: [],
+                        pauseError: error,
+                        nextParams: {
+                          endCursor: nextParams.endCursor,
+                          needFetchPost: pendingPosts,
+                          ifHaveMore: nextParams.ifHaveMore,
+                        },
+                        ifHaveMore: true,
+                      };
+                    }
+                    console.error(error, preview);
+                    preview.status = "error";
+                    mediaItems = [];
+                    skippedDetails = [{
+                      postId: preview.id,
+                      postUrl: "Tagged ID " + preview.id,
+                      attempts: 1,
+                      operation: "media_metadata_retrieval",
+                      errorCategory: __esuitErrorCategory(error),
+                      errorMessage: __esuitSafeErrorMessage(error),
+                    }];
                   }
-                  const o = {
-                    items: i,
+                  const detailPage = {
+                    items: mediaItems,
+                    skippedDetails,
                     nextParams: {
-                      endCursor: r.endCursor,
-                      needFetchPost: e,
-                      ifHaveMore: r.ifHaveMore,
+                      endCursor: nextParams.endCursor,
+                      needFetchPost: pendingPosts,
+                      ifHaveMore: nextParams.ifHaveMore,
                     },
                   };
-                  return 0 === e.length
-                    ? { ...o, ifHaveMore: r.ifHaveMore }
+                  return 0 === pendingPosts.length
+                    ? { ...detailPage, ifHaveMore: nextParams.ifHaveMore }
                     : {
-                        ...o,
-                        ifHaveMore: !!o.nextParams.endCursor || e.length > 0,
+                        ...detailPage,
+                        ifHaveMore: !!detailPage.nextParams.endCursor || pendingPosts.length > 0,
                       };
                 }
               }
-              const l = { user_id: a };
-              if (r) {
-                const { endCursor: e } = r;
-                l.after = e;
+              const requestVariables = { user_id: profileId };
+              if (nextParams) {
+                const { endCursor: endCursor } = nextParams;
+                requestVariables.after = endCursor;
               }
-              i && (l.after = i);
-              const c = await t({
+              resumeCursor && (requestVariables.after = resumeCursor);
+              const responseParts = await graphqlRequest({
                   graphqlName: "PolarisProfileTaggedTabContentQuery_connection",
-                  afterArgs: (e) => ({ ...e, ...l }),
+                  afterArgs: (templateVariables) => ({ ...templateVariables, ...requestVariables }),
                 }),
-                u = e.get(
-                  c,
+                edges = e.get(
+                  responseParts,
                   "[0].data.xdt_api__v1__usertags__user_id__feed_connection.edges",
                   [],
                 ),
-                d = e.get(
-                  c,
+                hasNextPage = e.get(
+                  responseParts,
                   "[0].data.xdt_api__v1__usertags__user_id__feed_connection.page_info.has_next_page",
                   !1,
                 ),
-                f = e.get(
-                  c,
+                endCursor = e.get(
+                  responseParts,
                   "[0].data.xdt_api__v1__usertags__user_id__feed_connection.page_info.end_cursor",
                   "",
                 ),
-                h = u.map((e) => {
-                  const t = e.node,
-                    n = bo(t?.image_versions2?.candidates ?? []);
+                previews = edges.map((edge) => {
+                  const node = edge.node,
+                    thumbnailUrl = selectThumbnailUrl(node?.image_versions2?.candidates ?? []);
                   return {
-                    id: t.id,
-                    thumbnail: n,
-                    uri: n,
-                    authorName: t?.owner?.username ?? "",
-                    fullName: t?.owner?.full_name ?? "",
-                    isVideo: 2 === t.media_type,
-                    createdAt: t.taken_at_timestamp,
+                    id: node.id,
+                    thumbnail: thumbnailUrl,
+                    uri: thumbnailUrl,
+                    authorName: node?.owner?.username ?? "",
+                    fullName: node?.owner?.full_name ?? "",
+                    isVideo: 2 === node.media_type,
+                    createdAt: node.taken_at_timestamp,
                     status: "waiting",
                   };
                 });
               return {
-                ifHaveMore: h.length > 0 || (f.length > 0 && "None" !== f),
+                ifHaveMore: previews.length > 0 || (endCursor.length > 0 && "None" !== endCursor),
                 items: [],
-                nextParams: { endCursor: f, needFetchPost: h, ifHaveMore: d },
-                needSavedCursor: l.after,
+                nextParams: { endCursor: endCursor, needFetchPost: previews, ifHaveMore: hasNextPage },
+                needSavedCursor: requestVariables.after,
               };
             },
           };
         }
-        const No = "CometRouterRouteContext";
+        const routeContextModuleName = "CometRouterRouteContext";
         function readProfileBothResume(value) {
           if (null == value) return null;
           let state = value;
@@ -10710,16 +10875,16 @@
           return state;
         }
         function createInstagramCollectionQueryAdapter() {
-          const routeContext = t.useContext(window.___xf(No)),
-            { downloadProfileTaggedQuery: fetchTaggedProfilePage } = Mo(),
-            { downloadProfileReelsQuery: fetchProfileReelsPage } = ko(),
+          const routeContext = t.useContext(window.___xf(routeContextModuleName)),
+            { downloadProfileTaggedQuery: fetchTaggedProfilePage } = createTaggedProfileQueryAdapter(),
+            { downloadProfileReelsQuery: fetchProfileReelsPage } = createProfileReelsQueryAdapter(),
             {
               downloadProfileAllCollection: fetchProfileSavedMedia,
               downloadUsersOwnSavedQuery: fetchUserSavedPosts,
               downloadUsersOwnCollectionQuery: fetchSavedCollectionMedia,
-            } = Io(),
-            { downloadProfilePostsQuery: fetchProfilePostsPage } = Do(),
-            { downloadHashTagPost: fetchHashtagPostsPage } = Fo();
+            } = createSavedQueryAdapter(),
+            { downloadProfilePostsQuery: fetchProfilePostsPage } = createProfilePostsQueryAdapter(),
+            { downloadHashTagPost: fetchHashtagPostsPage } = createHashtagQueryAdapter();
           function getCollectionIdAndFolderNameByRoute() {
             const routeName = e.get(
                 routeContext,
@@ -10755,63 +10920,71 @@
             }
             return { collectionId: "", folderName: "" };
           }
+          async function fetchSingleProfilePage(fetchPage, source, options) {
+            try {
+              return await fetchPage(options);
+            } catch (error) {
+              if (isAuthenticationRestriction(error) || isInstagramRateLimitError(error)) throw error;
+              const stage = options.nextParams?.needFetchInfoIds?.length ? "media details"
+                : options.nextParams || options.resumeCursor ? "pagination" : "initial listing";
+              const failure = profileFailure(source, stage, error);
+              throw Object.assign(new Error(__esuitSafeErrorMessage(error)), { collectionFailure: failure });
+            }
+          }
           async function fetchCombinedProfileTimeline(
             queryOptions,
             username,
             id,
           ) {
-            const resume = readProfileBothResume(queryOptions.resumeCursor),
-              state =
+            const savedProfileState = readProfileBothResume(queryOptions.resumeCursor),
+              profileState =
                 queryOptions.nextParams ||
-                (resume
+                (savedProfileState
                   ? {
-                      postsCursor: resume.posts,
-                      reelsCursor: resume.reels,
-                      postsNextParams: resume.postsNextParams,
-                      reelsNextParams: resume.reelsNextParams,
-                      postsDone: resume.postsDone,
-                      reelsDone: resume.reelsDone,
-                      seen: resume.seen ?? [],
+                      postsCursor: savedProfileState.posts,
+                      reelsCursor: savedProfileState.reels,
+                      postsNextParams: savedProfileState.postsNextParams,
+                      reelsNextParams: savedProfileState.reelsNextParams,
+                      postsDone: savedProfileState.postsDone,
+                      reelsDone: savedProfileState.reelsDone,
+                      seen: savedProfileState.seen ?? [],
                     }
                   : {}),
-              postsDone = !!state.postsDone,
-              reelsDone = !!state.reelsDone,
-              seen = new Set(state.seen ?? []);
-            let source,
-              page,
-              postsNextParams = state.postsNextParams,
-              reelsNextParams = state.reelsNextParams,
-              postsCursor = state.postsCursor ?? resume?.posts,
-              reelsCursor = state.reelsCursor ?? resume?.reels;
-            if (!postsDone) {
-              source = "posts";
-              page = await fetchProfilePostsPage({
+              postsDone = !!profileState.postsDone,
+              reelsDone = !!profileState.reelsDone,
+              seenMediaKeys = new Set(profileState.seen ?? []);
+            // Failed sources are blocked only for this run. Persist their exact
+            // continuation, never the block or a synthetic completion flag.
+            const failures = { ...profileState.failures };
+            const activeSource = !postsDone && !failures.posts ? "posts"
+              : !reelsDone && !failures.reels ? "reels" : null;
+            let sourcePage, postsNextParams = profileState.postsNextParams,
+              reelsNextParams = profileState.reelsNextParams,
+              postsCursor = profileState.postsCursor,
+              reelsCursor = profileState.reelsCursor;
+            if (!activeSource) return { ifHaveMore: false, items: [], nextParams: profileState };
+            const isPostsSource = activeSource === "posts",
+              sourceParams = isPostsSource ? postsNextParams : reelsNextParams,
+              sourceCursor = isPostsSource ? postsCursor : reelsCursor;
+            try {
+              sourcePage = await (isPostsSource ? fetchProfilePostsPage : fetchProfileReelsPage)({
                 ...queryOptions,
-                nextParams: postsNextParams,
-                resumeCursor: postsNextParams ? void 0 : postsCursor,
+                nextParams: sourceParams,
+                resumeCursor: sourceParams ? undefined : sourceCursor,
                 extractData: { username, id },
               });
-            } else if (!reelsDone) {
-              source = "reels";
-              page = await fetchProfileReelsPage({
-                ...queryOptions,
-                nextParams: reelsNextParams,
-                resumeCursor: reelsNextParams ? void 0 : reelsCursor,
-                extractData: { username, id },
-              });
-            } else
-              return {
-                ifHaveMore: !1,
-                items: [],
-                nextParams: state,
-                needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone, reelsDone, seen: [...seen] })}`,
-              };
+              if (!Array.isArray(sourcePage?.items) || typeof sourcePage.ifHaveMore !== "boolean")
+                throw new Error("Invalid profile enumeration response.");
+            } catch (error) {
+              if (isInstagramRateLimitError(error) || isAuthenticationRestriction(error)) throw error;
+              __esuitLogRequestFailure(window.location.href, "collection_enumeration", null, error);
+              const stage = sourceParams?.needFetchInfoIds?.length ? "media details"
+                : sourceParams?.endCursor || sourceCursor ? "pagination" : "initial listing";
+              failures[activeSource] = profileFailure(isPostsSource ? "Posts" : "Reels", stage, error);
+              sourcePage = { items: [], ifHaveMore: true, nextParams: sourceParams };
+            }
             const items = [];
-            if (!Array.isArray(page.items))
-              throw new TypeError(
-                "Profile media page returned an invalid item list.",
-              );
-            for (const item of page.items) {
+            for (const item of sourcePage.items) {
               if (!isUsableMediaRecord(item)) {
                 console.warn(
                   "Skipping malformed media record from combined profile results.",
@@ -10820,29 +10993,29 @@
               }
               const mediaId = item.id ?? item.pk,
                 code = item.code ?? item.shortcode,
-                key =
+                deduplicationKey =
                   null != mediaId
                     ? `id:${mediaId}`
                     : code
                       ? `code:${code}:${item.carouselIndex ?? 1}`
                       : null;
-              if (!key)
+              if (!deduplicationKey)
                 throw new Error(
                   "Profile media is missing a stable ID or shortcode; cannot deduplicate safely.",
                 );
-              seen.has(key) || (seen.add(key), items.push(item));
+              seenMediaKeys.has(deduplicationKey) || (seenMediaKeys.add(deduplicationKey), items.push(item));
             }
-            if ("posts" === source) {
-              postsCursor = page.needSavedCursor ?? postsCursor;
-              postsNextParams = page.nextParams;
+            if ("posts" === activeSource) {
+              postsCursor = sourcePage.needSavedCursor ?? postsCursor;
+              postsNextParams = sourcePage.nextParams;
             } else {
-              reelsCursor = page.needSavedCursor ?? reelsCursor;
-              reelsNextParams = page.nextParams;
+              reelsCursor = sourcePage.needSavedCursor ?? reelsCursor;
+              reelsNextParams = sourcePage.nextParams;
             }
             const nextPostsDone =
-                postsDone || ("posts" === source && !page.ifHaveMore),
+                postsDone || ("posts" === activeSource && !sourcePage.ifHaveMore),
               nextReelsDone =
-                reelsDone || ("reels" === source && !page.ifHaveMore),
+                reelsDone || ("reels" === activeSource && !sourcePage.ifHaveMore),
               nextParams = {
                 postsNextParams,
                 reelsNextParams,
@@ -10850,14 +11023,21 @@
                 reelsCursor,
                 postsDone: nextPostsDone,
                 reelsDone: nextReelsDone,
-                seen: [...seen],
+                failures,
+                seen: [...seenMediaKeys],
               };
             return {
-              ifHaveMore: !nextPostsDone || !nextReelsDone,
+              ifHaveMore: (!nextPostsDone && !failures.posts) || (!nextReelsDone && !failures.reels),
+              incomplete: Object.keys(failures).length ? [
+                nextPostsDone && "Posts enumeration complete.",
+                nextReelsDone && "Reels enumeration complete.",
+                ...Object.values(failures),
+              ].filter(Boolean).join(" ") : undefined,
+              skippedDetails: sourcePage.skippedDetails,
               items,
               nextParams,
-              pauseError: page.pauseError,
-              needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone: nextPostsDone, reelsDone: nextReelsDone, seen: [...seen] })}`,
+              pauseError: sourcePage.pauseError,
+              needSavedCursor: `esuit-profile-both:${JSON.stringify({ type: "profile-both", posts: postsCursor, reels: reelsCursor, postsNextParams, reelsNextParams, postsDone: nextPostsDone, reelsDone: nextReelsDone, seen: [...seenMediaKeys] })}`,
             };
           }
           async function fetchQueryForDownloadWholeAlbum(queryOptions) {
@@ -10906,7 +11086,7 @@
                   (!queryOptions.contentSelection &&
                     "reels" === routeParams.tab)
                 )
-                  return fetchProfileReelsPage({
+                  return fetchSingleProfilePage(fetchProfileReelsPage, "Reels", {
                     ...queryOptions,
                     extractData: { username: username, id: profileId },
                   });
@@ -10914,7 +11094,7 @@
                   "posts" === queryOptions.contentSelection ||
                   (!queryOptions.contentSelection && !routeParams.tab)
                 )
-                  return fetchProfilePostsPage({
+                  return fetchSingleProfilePage(fetchProfilePostsPage, "Posts", {
                     ...queryOptions,
                     extractData: { username: username, id: profileId },
                   });
@@ -10945,7 +11125,7 @@
               )
                 return { ifHaveMore: !1, items: [], nextParams: !1 };
               const n = window.__tmpSelectedIds.shift(),
-                r = await yo(n);
+                r = await fetchInstagramMediaDetails(n);
               return {
                 ifHaveMore: window.__tmpSelectedIds.length > 0,
                 items: r,
@@ -11191,7 +11371,7 @@
         }
         const zo = t.memo(Vo, () => !0);
         function qo(i) {
-          const { graphqlRequest: o } = vt({ projectId: h }),
+          const { graphqlRequest: o } = useInstagramGraphQLAdapter({ projectId: h }),
             [a, s] = t.useState(!1),
             [l, c] = t.useState(!1);
           async function u() {
@@ -19044,7 +19224,7 @@
                 });
                 const mediaId = Tp(postShortcode),
                   savedSettings = await pe().send("getUIMemoSettings"),
-                  mediaItems = await yo(mediaId),
+                  mediaItems = await fetchInstagramMediaDetails(mediaId),
                   isDirect = !!window[selectedDirectoryHandleWindowKey];
                 for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
                   const media = mediaItems[mediaIndex];
@@ -19106,118 +19286,11 @@
             document.addEventListener("keydown", Dp),
             window.addEventListener("esuitContextMenuDownload", kp));
         }
-        function AudioDownloadButton(props) {
-          const { messageApi: messageApi } = t.useContext(L),
-            [isDownloading, setIsDownloading] = t.useState(!1);
-          async function downloadAudio() {
-            setIsDownloading(!0);
-            try {
-              resetDuplicateFilenameCounts();
-              const mediaItems = await yo(props.postId),
-                savedSettings = await pe().send("getUIMemoSettings"),
-                media = mediaItems.find((item) => item.isVideo);
-              if (!media) return void messageApi.warning("No video found in this post");
-              if (!media.audioUrl && !media.hightestSource?.audio)
-                return void messageApi.warning("No audio available for this reel");
-              const isDirect = !!window[selectedDirectoryHandleWindowKey];
-              (await generateAndSaveMedia({
-                index: 1,
-                photo: media,
-                filenameFormats: savedSettings.filenameFormats,
-                formatType: savedSettings.formatType,
-                isGenFolder: savedSettings.isGenFolder,
-                isSplitFolder: savedSettings.isSplitFolder,
-                folderName: void 0,
-                isDirect: !isDirect,
-                isAudioOnly: !0,
-              }),
-                messageApi.success("Audio download successful"));
-            } catch (error) {
-              (console.error("[ESUIT] Audio download error:", error),
-                messageApi.error("Audio download failed"));
-            } finally {
-              setIsDownloading(!1);
-            }
-          }
-          return r.jsx("div", {
-            className: "download-single-button",
-            children: isDownloading
-              ? r.jsx("div", {
-                  style: {
-                    width: 40,
-                    display: "flex",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    alignItems: "center",
-                  },
-                  children: r.jsx(n.Spin, {}),
-                })
-              : r.jsx(n.Tooltip, {
-                  autoAdjustOverflow: !1,
-                  title: "Download audio only",
-                  placement: "bottom",
-                  children: r.jsxs("svg", {
-                    onClick: downloadAudio,
-                    style: {
-                      width: 24,
-                      height: 24,
-                      display: "block",
-                      margin: "0 8px",
-                      cursor: "pointer",
-                    },
-                    viewBox: "0 0 100 100",
-                    xmlns: "http://www.w3.org/2000/svg",
-                    children: [
-                      r.jsx("defs", {
-                        children: r.jsxs("linearGradient", {
-                          id: "esuit-audio-grad",
-                          x1: "0%",
-                          y1: "0%",
-                          x2: "100%",
-                          y2: "100%",
-                          children: [
-                            r.jsx("stop", {
-                              offset: "0%",
-                              stopColor: "#4FC3F7",
-                            }),
-                            r.jsx("stop", {
-                              offset: "50%",
-                              stopColor: "#AB47BC",
-                            }),
-                            r.jsx("stop", {
-                              offset: "100%",
-                              stopColor: "#FF6090",
-                            }),
-                          ],
-                        }),
-                      }),
-                      r.jsx("circle", {
-                        cx: "50",
-                        cy: "50",
-                        r: "48",
-                        fill: "url(#esuit-audio-grad)",
-                      }),
-                      r.jsx("path", {
-                        d: "M65 25v33a11 11 0 1 1-6-9.8V35H47v27a11 11 0 1 1-6-9.8V25h24z",
-                        fill: "white",
-                        fillRule: "evenodd",
-                      }),
-                    ],
-                  }),
-                }),
-          });
-        }
-        function jp(e) {
-          return X()
-            ? r.jsx(te, { children: r.jsx(AudioDownloadButton, { postId: e.postId }) })
-            : null;
-        }
-        const Mp = t.memo(jp, (e, t) => e.postId === t.postId);
         function createIndividualDownloadActions(downloadActions) {
           const { messageApi: messageApi } = t.useContext(L);
           async function downloadPost(postId, selectedMediaIndex) {
             downloadActions.setIsDownloading(!0);
-            let mediaItems = await yo(postId);
+            let mediaItems = await fetchInstagramMediaDetails(postId);
             const savedSettings = await pe().send("getUIMemoSettings");
             void 0 !== selectedMediaIndex && (mediaItems = [mediaItems[selectedMediaIndex]]);
             for (let mediaIndex = 0; mediaIndex < mediaItems.length; mediaIndex++) {
@@ -19252,7 +19325,142 @@
           }
           return { directDownload: downloadPost, downloadPhoto: downloadPhoto };
         }
-        const Pp = "PolarisInstapi";
+        const reelApiModuleName = "PolarisInstapi";
+        function findPreloadedHighlight(key, scripts = globalThis.document?.querySelectorAll('script[type="application/json"]') ?? []) {
+          const field = "xdt_api__v1__feed__reels_media__connection";
+          function parsePayload(text) {
+            try {
+              return JSON.parse(text, (name, value, context) =>
+                (name === "id" || name === "pk") && typeof value === "number" &&
+                !Number.isSafeInteger(value) ? context?.source ?? null : value);
+            } catch {
+              return null;
+            }
+          }
+          for (const script of scripts) {
+            const text = script.textContent;
+            if (!text?.includes(field)) continue;
+            const pending = [parsePayload(text)];
+            while (pending.length) {
+              const entry = pending.pop();
+              if (typeof entry === "string" && entry.includes(field)) {
+                pending.push(parsePayload(entry));
+                continue;
+              }
+              if (!entry || typeof entry !== "object" || entry.errors?.length) continue;
+              const edges = entry.data?.[field]?.edges;
+              if (Array.isArray(edges)) {
+                const match = edges.find(edge => {
+                  const reel = edge?.node;
+                  return reel?.reel_type === "highlight_reel" && Array.isArray(reel.items) &&
+                    [reel.id, reel.pk].some(id => id != null && String(id).replace(/^highlight:/, "") === key);
+                });
+                if (match) return match.node;
+              }
+              for (const child of Object.values(entry)) pending.push(child);
+            }
+          }
+          return null;
+        }
+
+        async function readHighlightDocument(key) {
+          const response = await fetch("/stories/highlights/" + encodeURIComponent(key) + "/", {
+            credentials: "same-origin", mode: "same-origin", redirect: "manual",
+            headers: { Accept: "text/html" },
+          });
+          if (response.type === "opaqueredirect")
+            throw new Error("Authentication required or Highlight viewer redirected");
+          if (!response.ok)
+            throw Object.assign(new Error(`Highlight request failed (HTTP ${response.status})`), {
+              status: response.status, headers: response.headers,
+            });
+          const html = await response.text();
+          // Read embedded JSON as text. Never mount the fetched HTML or execute its scripts.
+          function* jsonScripts() {
+            for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi))
+              if (/\stype\s*=\s*["']application\/json["']/i.test(match[1]))
+                yield { textContent: match[2] };
+          }
+          const reel = findPreloadedHighlight(key, jsonScripts());
+          if (!reel) throw new Error("No matching Highlight media in viewer document");
+          return normalizeReelItems(reel, key);
+        }
+
+        function normalizeReelItems(reel, key) {
+          const highlight = { id: key, name: reel.title || key };
+          const items = normalizeInstagramMediaList(reel.items.map(media => ({
+            ...media,
+            pk: media?.pk ?? media?.id,
+            authorName: reel.user?.username ?? media?.user?.username ?? "",
+            fullName: reel.user?.full_name ?? media?.user?.full_name ?? "",
+          })));
+          if (reel.items.length && !items.length) throw new Error("No usable reel media");
+          return items.map(media => ({ ...media, highlight }));
+        }
+
+        async function loadHighlightItems(reelId, bulk = false) {
+          const pathId = window.location.pathname.match(/\/highlights\/(\d+)/)?.[1];
+          const requested = bulk ? reelId : pathId ?? reelId;
+          const key = String(requested ?? "").replace(/^XDTReelDict:/, "").replace(/^highlight:/, "");
+          const id = key && (bulk || pathId || String(requested).includes("highlight:") ? "highlight:" + key : key);
+          if (!id) throw new Error("Missing reel ID");
+          if (id.startsWith("highlight:")) {
+            const reel = findPreloadedHighlight(key);
+            if (reel) return normalizeReelItems(reel, key);
+          }
+          let cached;
+          try {
+            const record = window.___rs?.get("XDTReelDict:" + id) ??
+              window.___rs?.get("XDTReelDict:" + key);
+            const linked = record?.getLinkedRecords("items");
+            if (Array.isArray(linked) && linked.length && linked.length === Number(record.getValue("media_count"))) {
+              const ids = linked.map(item => item?.getValue("pk") ?? item?.getDataID()?.replace(/^XDTMediaDict:/, ""));
+              if (ids.every(value => typeof value === "string" && /^\d+(?:_\d+)?$/.test(value)))
+                cached = { ids, title: record.getValue("title") || key };
+            }
+          } catch {
+            // The viewer can expose a partial Relay store while navigating.
+          }
+          if (cached) {
+              const highlight = { id: key, name: cached.title };
+              const items = [];
+              for (const mediaId of cached.ids) {
+                const details = await fetchInstagramMediaDetails(mediaId);
+                if (!details.length) throw new Error("Missing Highlight media details");
+                items.push(...details.map(media => ({ ...media, highlight })));
+              }
+              return items;
+          }
+          if (id.startsWith("highlight:")) return readHighlightDocument(key);
+          let response;
+          try {
+            const api = window.___xf(reelApiModuleName);
+            if (typeof api?.apiGet !== "function") throw new Error("Highlight request module unavailable");
+            const query = new URLSearchParams({ reel_ids: id });
+            response = await api.apiGet("/api/v1/feed/reels_media/?" + query);
+          } catch (error) {
+            if (isAuthenticationRestriction(error) || isInstagramRateLimitError(error)) throw error;
+            if (error?.message === "Highlight request module unavailable") throw error;
+            const status = getHttpStatus(error);
+            throw new Error(status ? `Highlight request failed (HTTP ${status})` : "Highlight request failed", { cause: error });
+          }
+          const data = response?.data ?? response;
+          if (!data || data.status === "fail" || data.errors?.length) {
+            if (data && (isAuthenticationRestriction(data) || isInstagramRateLimitError(data))) throw data;
+            throw new Error("Highlight request failed");
+          }
+          const reels = Object.keys(data.reels ?? {}).length ? data.reels : data.reels_media ?? data.reels;
+          if (!reels || typeof reels !== "object") throw new Error("Missing reel list");
+          const entries = Object.entries(reels);
+          if (!entries.length) return [];
+          const match = entries.find(([name, reel]) =>
+            (!Array.isArray(reels) && name.replace(/^highlight:/, "") === key) ||
+            String(reel?.id ?? "").replace(/^highlight:/, "") === key);
+          const reel = match?.[1] ?? (Array.isArray(reels) && entries.length === 1 &&
+            reels[0]?.id == null ? reels[0] : null);
+          if (!Array.isArray(reel?.items)) throw new Error("Missing current reel items");
+          return normalizeReelItems(reel, key);
+        }
         function HighlightDownloadControls(props) {
           const dialogRef = t.useRef(null),
             {
@@ -19308,29 +19516,8 @@
             }
             messageApi.success("Download Successful");
           }
-          async function fetchHighlightMedia() {
-            const apiResponse = await window
-                .___xf(Pp)
-                .apiGet("/api/v1/feed/reels_media/", {
-                  query: { reel_ids: [props.reelId] },
-                }),
-              reels = Object.values(apiResponse.data.reels);
-            let mediaItems = [];
-            return (
-              reels.map((reel) => {
-                mediaItems.push(
-                  ...wo(
-                    reel.items.map((media) => ({
-                      ...media,
-                      authorName: e.get(reel, "user.username"),
-                      fullName: e.get(reel, "user.full_name"),
-                    })),
-                  ),
-                );
-              }),
-              (mediaItems = mediaItems.flat()),
-              mediaItems
-            );
+          function fetchHighlightMedia() {
+            return loadHighlightItems(props.reelId);
           }
           return r.jsxs("div", {
             style: {
@@ -19344,7 +19531,7 @@
                 destroyTooltipOnHide: !0,
                 title: r.jsx("span", {
                   style: { fontSize: 12 },
-                  children: "ESUIT | Downloader",
+                  children: "Media Downloader",
                 }),
                 content: r.jsx(n.Spin, {
                   spinning: isDownloading,
@@ -19406,16 +19593,16 @@
             ],
           });
         }
-        function Lp(e) {
+        function StoryReelControls(props) {
           return X()
             ? r.jsx(te, {
                 children: r.jsx(DownloadSettingsProvider, {
-                  children: r.jsx(HighlightDownloadControls, { reelId: e.reelId }),
+                  children: r.jsx(HighlightDownloadControls, { reelId: props.reelId }),
                 }),
               })
             : "";
         }
-        const Bp = t.memo(Lp, (e, t) => e.reelId === t.reelId);
+        const MemoizedStoryReelControls = t.memo(StoryReelControls, (previousProps, nextProps) => previousProps.reelId === nextProps.reelId);
         function $p(e) {
           const t = e.closest("article,main");
           if (!t) return 0;
@@ -19450,7 +19637,7 @@
                 view: DownloadDialogView.SELECT_TO_DOWNLOAD,
                 fetchQuery: async () => ({
                   ifHaveMore: !1,
-                  items: await yo(e.postId),
+                  items: await fetchInstagramMediaDetails(e.postId),
                   nextParams: !0,
                 }),
               });
@@ -19463,7 +19650,7 @@
                 destroyTooltipOnHide: !0,
                 title: r.jsx("span", {
                   style: { fontSize: 12 },
-                  children: "ESUIT | Downloader",
+                  children: "Media Downloader",
                 }),
                 content: r.jsx(n.Spin, {
                   spinning: s,
@@ -19549,11 +19736,11 @@
             window[h].extensionFolderUri + window[h].icons[128]),
           window.___km(
             "PolarisStoriesV3ReelPlayerContainer" + zp,
-            (t) => {
-              const n = e
-                .get(t.payload, "reel.__id", "")
+            (playerHook) => {
+              const reelId = e
+                .get(playerHook.payload, "reel.__id", "")
                 .replace("XDTReelDict:", "");
-              return n
+              return reelId
                 ? r.jsxs("div", {
                     style: {
                       width: "100%",
@@ -19561,25 +19748,25 @@
                       position: "relative",
                     },
                     children: [
-                      r.jsx(Bp, { reelId: n }),
-                      r.jsx(r.Fragment, { children: t.lastCmp }),
+                      r.jsx(MemoizedStoryReelControls, { reelId: reelId }),
+                      r.jsx(r.Fragment, { children: playerHook.lastCmp }),
                     ],
                   })
-                : t.lastCmp;
+                : playerHook.lastCmp;
             },
             {},
           ),
           window.___km(
             "PolarisStoriesV3Media" + zp,
-            (e) => (
+            (mediaHook) => (
               (window.__currentHighlightItemId =
-                e?.payload?.media?.__id?.replace("XDTMediaDict:", "")),
-              e.lastCmp
+                mediaHook?.payload?.media?.__id?.replace("XDTMediaDict:", "")),
+              mediaHook.lastCmp
             ),
           ),
-          window.___km("PolarisStoriesV3HighlightsRoot" + zp, (t) => {
-            const n = e.get(t.payload, "queries.query.variables.reel_ids");
-            return n ? [r.jsx(To, { highlightsId: n }), t.lastCmp] : t.lastCmp;
+          window.___km("PolarisStoriesV3HighlightsRoot" + zp, (highlightsHook) => {
+            const highlightIds = e.get(highlightsHook.payload, "queries.query.variables.reel_ids");
+            return highlightIds ? [r.jsx(MemoizedBulkHighlightsControls, { highlightsId: highlightIds }), highlightsHook.lastCmp] : highlightsHook.lastCmp;
           }),
           window.___km(Yp + zp, (t) => {
             const n = e.get(t.payload, "mediaFragmentKey.pk");
@@ -19598,11 +19785,6 @@
                   style: { marginTop: i ? 24 : 0 },
                   children: r.jsx(Vp, { isReel: i || o, postId: n }),
                 }),
-                (i || o) &&
-                  r.jsx("div", {
-                    style: { marginTop: i ? 24 : 0 },
-                    children: r.jsx(Mp, { postId: n }),
-                  }),
               ],
             });
           }),
@@ -19618,7 +19800,6 @@
                   children: [
                     r.jsx(r.Fragment, { children: t.lastCmp }),
                     r.jsx(Vp, { postId: n }),
-                    r.jsx(Mp, { postId: n }),
                   ],
                 })
               : t.lastCmp;

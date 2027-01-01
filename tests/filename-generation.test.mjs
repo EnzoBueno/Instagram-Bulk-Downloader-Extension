@@ -105,7 +105,7 @@ function extractFilenameCode() {
     between(
       extensionSource,
       "function createIndividualDownloadActions(downloadActions) {",
-      'const Pp = "PolarisInstapi";',
+      'const reelApiModuleName = "PolarisInstapi";',
     ),
     between(
       extensionSource,
@@ -680,7 +680,7 @@ test("persists consecutive filename edits and uses each template for individual 
   assert.equal(providerValue().filenameFormats, templates[0].rule);
 
   const directDownloads = [];
-  harness.context.yo = async () => [currentIndividualPhoto];
+  harness.context.fetchInstagramMediaDetails = async () => [currentIndividualPhoto];
   harness.context.pe = () => ({
     async send(action, ...args) {
       if (action === "getUIMemoSettings")
