@@ -350,6 +350,10 @@ Keep the current production extension as the behavior baseline. Reconstruct in s
 
 The worker now has descriptive bindings for account, feature and download messaging clients, plus named storage-bucket, Web Lock and bucket-read helpers. These are identifier-only reconstruction changes: the runtime bundle and message contracts are unchanged. Synthetic tests cover success/error acknowledgements and lock-backed history/cursor storage. Chrome verification is still needed for tab removal, callback interruption and worker restart behavior.
 
+### Phase 4F account and feature reconstruction
+
+The worker now separates descriptive account handlers and account-messaging bridges from feature-policy handlers and persisted memo settings. Account and feature references retain `customerDataV2`, `features`, and `app-3.0.0`. Synthetic tests cover empty customer state, forced refresh and feature-setting initialization; Chrome checks remain for stale/recent startup, popup flows and account-free downloads.
+
 Introduce source compilation one entry point at a time. Keep untouched runtime assets on the existing copy path and pin newly introduced dependencies. Before replacing a production bundle, compare the rebuilt extension against the baseline in a disposable Chrome profile.
 
 ## Copy-only distribution build
